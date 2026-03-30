@@ -1,0 +1,14 @@
+{
+  "name": "gobernacion-2026",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "npm run dev:admin",
+    "dev:admin": "cd admin && npm run dev",
+    "clean:admin": "rd /s /q admin\\.next",
+    "dev:militantes": "cd ../Militantes && npm run dev",
+    "clean:militantes": "rd /s /q ..\\Militantes\\.next"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.100.1"
+  }
+}
