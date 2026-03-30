@@ -1,0 +1,22 @@
+{
+  "name": "JACHAJAKISA — Sistema Electoral 2026",
+  "short_name": "JACHAJAKISA",
+  "description": "Panel de control electoral y registro de militantes — Gobernación de Oruro",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#dc2626",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/logo-jachajakisa.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo-jachajakisa.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
