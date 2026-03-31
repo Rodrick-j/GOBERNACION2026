@@ -37,13 +37,15 @@ export default function ControlPage() {
   const [lastUpdate, setLastUpdate] = useState(new Date())
 
   const fetchData = useCallback(async () => {
-    setLoading(true)
+    if (!CACHE_CONTROL) setLoading(true)
     const { data: rows } = await supabase
       .from('resumen_por_municipio')
       .select('*')
       .order('total_votos', { ascending: false })
-    setData(rows ?? [])
-    CACHE_CONTROL = rows ?? []
+    if (rows) {
+      setData(rows)
+      CACHE_CONTROL = rows
+    }
     setLastUpdate(new Date())
     setLoading(false)
   }, [])

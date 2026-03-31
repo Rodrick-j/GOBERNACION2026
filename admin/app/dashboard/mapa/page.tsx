@@ -114,7 +114,7 @@ export default function MapaPage() {
   if (!mounted) return <div style={{ padding: 40 }}><Loader2 className="animate-spin" /></div>
 
   return (
-    <div style={{ height: 'calc(100vh - 120px)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: 'calc(100dvh - 140px)', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>
@@ -163,13 +163,7 @@ export default function MapaPage() {
         )}
         
         {/* Leyenda minimalista */}
-        <div style={{ 
-          position: 'absolute', bottom: 20, right: 20, 
-          background: 'rgba(255,255,255,0.95)', padding: 12, borderRadius: 10,
-          border: '1px solid var(--border)', color: '#1a1a1a', 
-          zIndex: 1000, fontSize: 11, pointerEvents: 'none',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.15)'
-        }}>
+        <div className="map-legend">
           <div style={{ fontWeight: 700, marginBottom: 6, textTransform: 'uppercase' }}>Referencias</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

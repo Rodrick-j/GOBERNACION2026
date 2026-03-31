@@ -80,8 +80,22 @@ export async function safeMutation<T = any>(
       delay *= 2; // Backoff exponencial
     } catch (err) {
       lastError = err;
+      // Logging the error for debugging
+      console.error(`Error in safeMutation (attempt ${i + 1}):`, err);
+      
       await new Promise(res => setTimeout(res, delay));
       delay *= 2;
+    }
+  }
+
+  // Si llegamos aquí con un error, intentamos darle un mensaje legible
+  if (lastError) {
+    if (lastError.code === '23505') {
+      lastError.message = 'Ya existe un registro con estos datos (CI o Código duplicado).';
+    } else if (lastError.code === '42P01') {
+      lastError.message = 'Error de configuración: Tabla no encontrada.';
+    } else if (lastError.message === 'Failed to fetch') {
+      lastError.message = 'No hay conexión a internet.';
     }
   }
 

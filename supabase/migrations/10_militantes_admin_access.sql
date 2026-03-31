@@ -46,32 +46,47 @@ BEGIN
     SELECT id INTO new_user_id FROM auth.users WHERE email = target_email;
 
     IF new_user_id IS NOT NULL THEN
-        -- Si ya existe, nos aseguramos que esté en public.usuarios con rol capturista (o el que sea necesario)
-        -- Pero si ya existe, no hacemos nada más por seguridad.
-        RETURN 'El usuario ya tiene acceso habilitado.';
+        -- Si ya existe en auth.users, verificamos si existe en public.usuarios
+        IF EXISTS (SELECT 1 FROM public.usuarios WHERE id = new_user_id) THEN
+            RETURN 'El usuario ya tiene acceso habilitado y perfil creado.';
+        ELSE
+            -- Si existe en auth pero no en public, creamos el perfil público
+            INSERT INTO public.usuarios (id, nombre, apellido, ci, telefono, email, rol_id, activo)
+            VALUES (
+                new_user_id, 
+                m_record.nombre, 
+                m_record.apellido_paterno, 
+                m_record.ci, 
+                m_record.telefono, 
+                target_email, 
+                (SELECT id FROM public.roles WHERE nombre = 'capturista'),
+                TRUE
+            );
+            RETURN 'Perfil público vinculado a cuenta de acceso existente.';
+        END IF;
     END IF;
 
-    -- F. Crear el usuario en auth.users (Requiere pgcrypto)
-    -- Generar el hash de 'jacha2026'
+    -- F. Crear el usuario en auth.users
     hashed_pass := crypt('jacha2026', gen_salt('bf', 10));
+    new_user_id := uuid_generate_v4();
 
     INSERT INTO auth.users (
         instance_id, id, aud, role, email, encrypted_password, 
         email_confirmed_at, recovery_sent_at, last_sign_in_at, 
         raw_app_meta_data, raw_user_meta_data, created_at, updated_at, 
-        confirmation_token, email_change, email_change_token_new, recovery_token
+        confirmation_token, email_change, email_change_token_new, recovery_token,
+        is_super_admin, phone
     ) VALUES (
-        '00000000-0000-0000-0000-000000000000', uuid_generate_v4(), 'authenticated', 'authenticated', 
+        '00000000-0000-0000-0000-000000000000', new_user_id, 'authenticated', 'authenticated', 
         target_email, hashed_pass, NOW(), NOW(), NOW(),
-        '{"provider":"email","providers":["email"]}', '{"role":"admin"}', NOW(), NOW(),
-        '', '', '', ''
-    ) RETURNING id INTO new_user_id;
+        '{"provider":"email","providers":["email"]}', 
+        jsonb_build_object('role', 'admin', 'nombre', m_record.nombre, 'paterno', m_record.apellido_paterno), 
+        NOW(), NOW(),
+        '', '', '', '',
+        FALSE, m_record.telefono
+    );
 
-    -- G. Vincularlo en public.usuarios con el rol de capturista/admin (según se requiera)
-    -- Por defecto, el Superadmin crea Administradores locales (Rol: capturista o un nuevo localadmin)
-    -- Usaremos el rol 'capturista' (nivel 40) para los nuevos por seguridad, o podemos usar uno específico.
-    -- El usuario pidió "Administradores", así que usaremos uno con permisos intermedios por ahora.
-    
+    -- G. Vincularlo en public.usuarios
     INSERT INTO public.usuarios (id, nombre, apellido, ci, telefono, email, rol_id, activo)
     VALUES (
         new_user_id, 
@@ -80,10 +95,13 @@ BEGIN
         m_record.ci, 
         m_record.telefono, 
         target_email, 
-        (SELECT id FROM public.roles WHERE nombre = 'capturista'), -- Rol por defecto para invitados
+        (SELECT id FROM public.roles WHERE nombre = 'capturista'), 
         TRUE
     );
 
-    RETURN 'Acceso administrativo habilitado con éxito para ' || m_record.nombre;
+    -- H. Marcar militante como con acceso habilitado
+    UPDATE public.militantes SET es_admin = TRUE WHERE id = m_id;
+
+    RETURN 'Acceso administrativo habilitado con éxito. Usuario: ' || target_email;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth;

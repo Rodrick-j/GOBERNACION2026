@@ -31,8 +31,6 @@ const LocationPicker = dynamic(() => import('./LocationPicker'), {
   </div>
 })
 
-// El CACHE ahora es global en lib/supabase.ts
-
 export default function RecintosPage() {
   const [recintos, setRecintos] = useState<Recinto[]>(appCache.recintos || [])
   const [loading, setLoading] = useState(!appCache.recintos)
@@ -58,7 +56,6 @@ export default function RecintosPage() {
 
   const fetchRecintos = useCallback(async () => {
     if (!appCache.recintos) setLoading(true)
-    // Query manual joining related tables
     const { data: rows, error } = await supabase
       .from('recintos')
       .select(`
@@ -79,7 +76,6 @@ export default function RecintosPage() {
 
     if (error) console.error(error)
     
-    // Flatten data
     const flattened: Recinto[] = (rows ?? []).map((r: any) => ({
       id: r.id,
       nombre: r.nombre,
@@ -99,7 +95,6 @@ export default function RecintosPage() {
     setRecintos(flattened)
     appCache.recintos = flattened
     
-    // Get unique provincias and municipios for filters
     const uniqueProvs: string[] = Array.from(new Set(flattened.map(i => i.provincia))).filter(Boolean).sort()
     const uniqueMunis: string[] = Array.from(new Set(flattened.map(i => i.municipio))).filter(Boolean).sort()
     setProvincias(uniqueProvs)
@@ -110,7 +105,6 @@ export default function RecintosPage() {
 
   useEffect(() => { fetchRecintos() }, [fetchRecintos])
 
-  // Carga las mesas para el recinto seleccionado
   const fetchMesasByRecinto = useCallback(async (recintoId: number) => {
     setLoadingMesas(true)
     const { data, error } = await supabase
@@ -173,70 +167,75 @@ export default function RecintosPage() {
   })
 
   return (
-    <div style={{ width: '100%', padding: '0 10px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+    <div className="w-full space-y-6">
+      {/* Header Responsivo */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>
-            {viewMode === 'gps' ? <MapPin size={22} style={{ display:'inline', verticalAlign:'middle', marginRight:8 }} /> : <Vote size={22} style={{ display:'inline', verticalAlign:'middle', marginRight:8 }} />}
+          <h1 className="text-xl md:text-2xl font-black mb-1 flex items-center gap-2 uppercase tracking-tighter">
+            {viewMode === 'gps' ? <MapPin size={24} className="text-red-700" /> : <Vote size={24} className="text-red-700" />}
             {viewMode === 'gps' ? 'Gestión de Recintos (GPS)' : 'Monitoreo de Reportes'}
           </h1>
-          <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+          <p className="text-sm text-slate-500 font-medium max-w-xl">
             {viewMode === 'gps' 
               ? `Configura la ubicación exacta de los ${recintos.length} recintos de Oruro.`
               : 'Seguimiento en tiempo real del progreso de envío de datos por recinto.'}
           </p>
         </div>
-        <div className="card" style={{ padding: 4, display: 'flex', gap: 4, background: 'var(--bg-secondary)' }}>
+        
+        <div className="card p-1.5 flex gap-1 bg-slate-50 self-end md:self-auto border-2">
           <button 
-            className={`btn ${viewMode === 'gps' ? 'btn-gold' : 'btn-ghost'}`} 
-            style={{ fontSize: 12, padding: '6px 12px' }}
+            className={`btn px-4 py-2 text-xs font-black uppercase tracking-widest ${viewMode === 'gps' ? 'btn-gold shadow-sm' : 'btn-ghost opacity-60'}`}
             onClick={() => setViewMode('gps')}
           >
-            📍 Mapa/GPS
+            📍 GPS
           </button>
           <button 
-            className={`btn ${viewMode === 'reports' ? 'btn-gold' : 'btn-ghost'}`} 
-            style={{ fontSize: 12, padding: '6px 12px' }}
+            className={`btn px-4 py-2 text-xs font-black uppercase tracking-widest ${viewMode === 'reports' ? 'btn-gold shadow-sm' : 'btn-ghost opacity-60'}`}
             onClick={() => setViewMode('reports')}
           >
-            📊 Reportes (Mesas)
+            📊 REPORTES
           </button>
         </div>
       </div>
 
       {successMsg && (
-        <div style={{ background:'rgba(46,204,113,0.1)', border:'1px solid rgba(46,204,113,0.3)', borderRadius:8, padding:'12px 16px', marginBottom:16, fontSize:13, color:'var(--green)' }}>
+        <div className="bg-green-50 border-2 border-green-200 rounded-2xl p-4 text-sm font-bold text-green-700 animate-in fade-in slide-in-from-top-2 duration-300">
           ✅ {successMsg}
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 550px', gap: 24, alignItems: 'flex-start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Filtros */}
-          <div className="card" style={{ padding: '14px 16px' }}>
-            <div style={{ position: 'relative' }}>
-              <Search size={16} style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', color:'var(--text-secondary)' }} />
-              <input className="input" style={{ paddingLeft: 38 }} placeholder="Buscar recinto por nombre..." value={search} onChange={e => setSearch(e.target.value)} />
+      {/* Grid Principal Responsivo */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-6 items-start">
+        <div className="flex flex-col gap-4 order-2 lg:order-1">
+          {/* Barra de Búsqueda */}
+          <div className="card p-3 shadow-none">
+            <div className="relative">
+              <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input 
+                className="input pl-11 py-3 text-sm font-bold" 
+                placeholder="Buscar recinto por nombre..." 
+                value={search} 
+                onChange={e => setSearch(e.target.value)} 
+              />
             </div>
           </div>
 
-          {/* Tabla */}
-          <div className="card" style={{ padding: 0 }}>
+          {/* Tabla de Resultados */}
+          <div className="card p-0 overflow-hidden shadow-sm">
             <div className="table-container">
               {loading ? (
-                <div style={{ padding: 40, textAlign:'center', color:'var(--text-secondary)' }}>
-                  <Loader2 size={24} className="animate-spin" style={{ display:'inline' }} />
-                  <p style={{ marginTop: 12 }}>Cargando datos geográficos...</p>
+                <div className="p-20 text-center text-slate-400">
+                  <Loader2 size={32} className="animate-spin inline-block mb-4" />
+                  <p className="text-sm font-bold uppercase tracking-widest">Cargando datos...</p>
                 </div>
               ) : (
-                <table>
+                <table className="min-w-[600px] sm:min-w-0">
                   <thead>
                     <tr>
-                      <th>Recinto</th>
-                      <th>Distrito</th>
-                      <th>Ubicación</th>
-                      <th>{viewMode === 'gps' ? 'Estado GPS' : 'Avance Mesas'}</th>
-                      <th style={{ textAlign:'right' }}>Acciones</th>
+                      <th className="py-4 px-6 text-[10px] font-black uppercase tracking-[0.2em]">Recinto</th>
+                      <th className="hidden sm:table-cell py-4 px-6 text-[10px] font-black uppercase tracking-[0.2em]">Ubicación</th>
+                      <th className="py-4 px-6 text-[10px] font-black uppercase tracking-[0.2em]">{viewMode === 'gps' ? 'Estado' : 'Reporte'}</th>
+                      <th className="py-4 px-6 text-right text-[10px] font-black uppercase tracking-[0.2em]">Acción</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -244,50 +243,38 @@ export default function RecintosPage() {
                       <tr 
                         key={r.id} 
                         onClick={() => setPreview(r)}
-                        style={{ 
-                          cursor: 'pointer',
-                          background: preview?.id === r.id ? 'rgba(245,197,24,0.05)' : 'transparent',
-                          borderLeft: preview?.id === r.id ? '3px solid var(--gold)' : '3px solid transparent'
-                        }}
+                        className={`cursor-pointer transition-all ${preview?.id === r.id ? 'bg-yellow-50/50 border-l-4 border-l-yellow-500' : 'border-l-4 border-l-transparent'}`}
                       >
-                        <td>
-                          <div style={{ fontWeight:600 }}>{r.nombre}</div>
-                          <div style={{ fontSize:11, color:'var(--text-secondary)' }}>Dir: {r.direccion || 'No especificada'}</div>
+                        <td className="py-4 px-6">
+                          <div className="font-extrabold text-sm text-slate-900 leading-tight mb-0.5">{r.nombre}</div>
+                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">{r.provincia} · {r.municipio}</div>
                         </td>
-                        <td>
-                          {r.distrito ? (
-                            <span className="badge badge-blue" style={{ fontSize: 10 }}>{r.distrito}</span>
-                          ) : (
-                            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>N/A</span>
-                          )}
+                        <td className="hidden sm:table-cell py-4 px-6">
+                          <div className="text-xs font-bold text-slate-600">{r.direccion || 'N/R'}</div>
+                          {r.distrito && <div className="text-[9px] font-black text-blue-600 mt-1">DISTRITO: {r.distrito}</div>}
                         </td>
-                        <td>
-                          <div style={{ fontSize:13 }}>{r.municipio}</div>
-                          <div style={{ fontSize:11, color:'var(--text-secondary)' }}>{r.provincia}</div>
-                        </td>
-                        <td>
+                        <td className="py-4 px-6">
                           {viewMode === 'gps' ? (
                             r.lat && r.lon ? (
-                              <span className="badge badge-green" style={{ fontSize: 10 }}>✓ Localizado</span>
+                              <span className="badge badge-green text-[9px] font-black uppercase">Localizado</span>
                             ) : (
-                              <span className="badge badge-gray" style={{ fontSize: 10 }}>Pendiente</span>
+                              <span className="badge badge-gray text-[9px] font-black uppercase opacity-40">Pendiente</span>
                             )
                           ) : (
-                            <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                               <div style={{ flex: 1, height: 6, background: 'var(--bg-secondary)', borderRadius: 10, overflow:'hidden', minWidth: 60 }}>
-                                  <div style={{ height: '100%', background: r.mesas_reportadas === r.total_mesas ? 'var(--green)' : 'var(--gold)', width: `${(r.mesas_reportadas / (r.total_mesas || 1)) * 100}%` }} />
+                            <div className="flex items-center gap-3">
+                               <div className="flex-1 min-w-[50px] h-2 bg-slate-100 rounded-full overflow-hidden">
+                                  <div className={`h-full transition-all duration-700 ${r.mesas_reportadas === r.total_mesas ? 'bg-green-500' : 'bg-yellow-500'}`} style={{ width: `${(r.mesas_reportadas / (r.total_mesas || 1)) * 100}%` }} />
                                </div>
-                               <span style={{ fontSize: 12, fontWeight: 700 }}>{r.mesas_reportadas}/{r.total_mesas}</span>
+                               <span className="text-[11px] font-black text-slate-700">{r.mesas_reportadas}/{r.total_mesas}</span>
                             </div>
                           )}
                         </td>
-                        <td style={{ textAlign:'right' }}>
+                        <td className="py-4 px-6 text-right">
                           <button 
-                            className="btn btn-outline" 
-                            style={{ padding:'4px 8px', fontSize: 12 }} 
+                            className="btn btn-outline p-2 hover:bg-slate-50" 
                             onClick={(e) => { e.stopPropagation(); openEdit(r); }}
                           >
-                            <Edit2 size={12} />
+                            <Edit2 size={14} className="text-slate-400" />
                           </button>
                         </td>
                       </tr>
@@ -299,173 +286,172 @@ export default function RecintosPage() {
           </div>
         </div>
 
-        {/* Panel Vista Previa (Derecha) */}
-        <div style={{ position: 'sticky', top: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {/* Geofilters bar above Map */}
-          <div className="card" style={{ padding: '10px 12px' }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {/* Panel Vista Previa (STACKED on mobile, STICKY on desktop) */}
+        <div className="flex flex-col gap-6 order-1 lg:order-2 lg:sticky lg:top-8">
+          {/* Geofiltros Rápidos */}
+          <div className="card p-4 space-y-4 shadow-sm border-2 border-yellow-200 bg-yellow-50/20">
+            <h4 className="text-[10px] font-black text-yellow-700 uppercase tracking-[0.2em] mb-2 flex items-center gap-2">
+              <Filter size={12} /> Filtros de Territorio
+            </h4>
+            <div className="flex flex-wrap gap-2">
               <button 
-                className={`btn ${filterMunicipio === 'Oruro' ? 'btn-gold' : 'btn-outline'}`}
-                style={{ fontSize: 10, padding: '6px 10px', whiteSpace: 'nowrap' }}
+                className={`btn text-[10px] font-black uppercase py-2 px-4 transition-all ${filterMunicipio === 'Oruro' ? 'btn-gold' : 'btn-outline shadow-sm bg-white'}`}
                 onClick={() => setFilterMunicipio(filterMunicipio === 'Oruro' ? '' : 'Oruro')}
               >
                 🌆 Capital Oruro
               </button>
 
-              <select className="input" style={{ width: 125, fontSize: 12, padding: '6px 10px' }} value={filterProvincia} onChange={e => { setFilterProvincia(e.target.value); setFilterMunicipio(''); }}>
-                <option value="">Provincia</option>
+              <select className="input flex-1 min-w-[120px] text-xs font-bold h-9 py-0" value={filterProvincia} onChange={e => { setFilterProvincia(e.target.value); setFilterMunicipio(''); }}>
+                <option value="">PROVINCIA</option>
                 {provincias.map(p => <option key={p} value={p}>{p}</option>)}
               </select>
 
-              <select className="input" style={{ width: 125, fontSize: 12, padding: '6px 10px' }} value={filterMunicipio} onChange={e => setFilterMunicipio(e.target.value)}>
-                <option value="">Municipio</option>
+              <select className="input flex-1 min-w-[120px] text-xs font-bold h-9 py-0" value={filterMunicipio} onChange={e => setFilterMunicipio(e.target.value)}>
+                <option value="">MUNICIPIO</option>
                 {municipios
                   .filter(m => !filterProvincia || recintos.find(r => r.municipio === m)?.provincia === filterProvincia)
                   .map(m => <option key={m} value={m}>{m}</option>)}
               </select>
 
-              {/* Reset filter */}
               {(filterProvincia || filterMunicipio || search || filterOnlyReported) && (
                 <button 
-                  className="btn btn-outline" 
-                  style={{ minWidth: 0, padding: 6, borderColor: 'var(--red)' }} 
+                  className="btn btn-red p-2 min-w-0" 
                   onClick={() => { setSearch(''); setFilterProvincia(''); setFilterMunicipio(''); setFilterOnlyReported(false); }}
+                  title="Limpiar filtros"
                 >
-                  <X size={14} className="text-red" />
+                  <X size={16} />
                 </button>
               )}
             </div>
             {viewMode === 'reports' && (
-              <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div className="flex items-center gap-3 pt-2">
                 <input 
                   type="checkbox" 
                   id="onlyReported" 
                   checked={filterOnlyReported} 
                   onChange={e => setFilterOnlyReported(e.target.checked)} 
+                  className="w-4 h-4 accent-red-700"
                 />
-                <label htmlFor="onlyReported" style={{ fontSize: 11, cursor: 'pointer' }}>Mostrar solo reportados</label>
+                <label htmlFor="onlyReported" className="text-[10px] font-black uppercase text-slate-500 cursor-pointer select-none">Solo mesas reportadas</label>
               </div>
             )}
           </div>
 
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-                {viewMode === 'gps' ? <MapIcon size={16} className="text-gold" /> : <ChevronRight size={16} className="text-gold" />}
-                {viewMode === 'gps' ? 'Vista Previa GPS' : 'Detalle de Mesas'}
+          {/* Tarjeta de Detalle / Mapa */}
+          <div className="card p-0 overflow-hidden shadow-2xl border-none">
+            <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
+              <h3 className="text-xs font-black uppercase tracking-widest flex items-center gap-2">
+                {viewMode === 'gps' ? <MapIcon size={14} className="text-yellow-400" /> : <Vote size={14} className="text-yellow-400" />}
+                {viewMode === 'gps' ? 'Posición GPS' : 'Avance de Mesas'}
               </h3>
-              {viewMode === 'gps' && preview && preview.lat && (
-                <div style={{ display: 'flex', gap: 6 }}>
+              {preview && preview.lat && preview.lon && (
+                <div className="flex gap-2">
                   <a 
                     href={`https://www.google.com/maps/search/?api=1&query=${preview.lat},${preview.lon}`}
                     target="_blank" 
                     rel="noopener noreferrer"
-                    className="btn btn-outline"
+                    className="bg-white/20 p-2.5 rounded-xl hover:bg-white/30 transition-all shadow-sm"
                     title="Ver en Google Maps"
-                    style={{ padding: '4px 8px', fontSize: 11, minWidth: 0, height: 28 }}
                   >
-                    <Globe size={13} />
+                    <Globe size={18} className="text-yellow-400" />
                   </a>
                   <a 
                     href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${preview.lat},${preview.lon}`}
                     target="_blank" 
                     rel="noopener noreferrer"
-                    className="btn btn-outline"
+                    className="bg-white/20 p-2.5 rounded-xl hover:bg-white/30 transition-all shadow-sm"
                     title="Ver Street View"
-                    style={{ padding: '4px 8px', fontSize: 11, minWidth: 0, height: 28 }}
                   >
-                    <Navigation size={13} />
+                    <Navigation size={18} className="text-yellow-400" />
                   </a>
                 </div>
               )}
             </div>
             
-            {viewMode === 'gps' ? (
-              <div style={{ height: 400, background: 'var(--bg-secondary)' }}>
-                {preview && preview.lat && preview.lon ? (
-                  <LocationPicker 
-                    lat={preview.lat} 
-                    lon={preview.lon} 
-                    onChange={() => {}} // Read-only view
-                  />
-                ) : (
-                  <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', padding: 40, textAlign: 'center' }}>
-                    <Navigation size={48} style={{ opacity: 0.2, marginBottom: 16 }} />
-                    <p style={{ fontSize: 13 }}>{preview ? 'Este recinto aún no tiene coordenadas GPS.' : 'Selecciona un recinto para ver su ubicación.'}</p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div style={{ minHeight: 100, maxHeight: 450, overflowY: 'auto' }}>
-                {loadingMesas ? (
-                   <div style={{ padding: 40, textAlign:'center' }}><Loader2 className="animate-spin" style={{ display:'inline' }} /></div>
-                ) : !preview ? (
-                   <div style={{ padding: 40, textAlign:'center', color:'var(--text-secondary)' }}>Selecciona un recinto para ver sus mesas.</div>
-                ) : mesas.length === 0 ? (
-                   <div style={{ padding: 40, textAlign:'center', color:'var(--text-secondary)' }}>No se encontraron mesas registradas.</div>
-                ) : (
-                  <div style={{ padding: 12 }}>
-                    {mesas.map(m => (
-                      <div key={m.id} style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                           <span style={{ fontSize: 14, fontWeight: 700 }}>Mesa {m.numero}</span>
-                           <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>ORDEN: {m.orden}</span>
+            <div className="bg-slate-50 border-b border-slate-100">
+              {viewMode === 'gps' ? (
+                <div className="h-[250px] sm:h-[300px]">
+                  {preview && preview.lat && preview.lon ? (
+                    <LocationPicker 
+                      lat={preview.lat} 
+                      lon={preview.lon} 
+                      onChange={() => {}} // Read-only
+                    />
+                  ) : (
+                    <div className="h-full flex flex-col items-center justify-center text-slate-400 px-10 text-center gap-3">
+                      <Navigation size={40} className="opacity-20" />
+                      <p className="text-xs font-bold leading-tight uppercase tracking-tight">
+                        {preview ? 'No hay coordenadas guardadas para este recinto.' : 'Selecciona un recinto de la lista.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="min-h-[100px] max-h-[350px] overflow-y-auto">
+                  {loadingMesas ? (
+                    <div className="p-10 text-center"><Loader2 className="animate-spin inline-block text-slate-300" /></div>
+                  ) : !preview ? (
+                    <div className="p-10 text-center text-xs font-bold text-slate-400 uppercase tracking-widest opacity-40">Selecciona un recinto</div>
+                  ) : mesas.length === 0 ? (
+                    <div className="p-10 text-center text-xs font-bold text-slate-400 uppercase tracking-widest opacity-40">Sin mesas registradas</div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {mesas.map(m => (
+                        <div key={m.id} className="p-3 flex justify-between items-center hover:bg-white px-5 transition-colors">
+                          <div className="flex flex-col">
+                             <span className="text-sm font-black text-slate-900">Mesa {m.numero}</span>
+                             <span className="text-[9px] font-bold text-slate-400 uppercase">Orden {m.orden}</span>
+                          </div>
+                          <div>
+                             {m.resultados_mesa?.length > 0 || m.resultados_mesa?.id ? (
+                               <span className="badge badge-green text-[9px] font-black uppercase">Reportada</span>
+                             ) : (
+                               <span className="badge badge-gray text-[9px] font-black uppercase opacity-30 italic">Pendiente</span>
+                             )}
+                          </div>
                         </div>
-                        <div>
-                           {m.resultados_mesa?.length > 0 || m.resultados_mesa?.id ? (
-                             <span className="badge badge-green" style={{ fontSize: 10 }}>✅ Reportada</span>
-                           ) : (
-                             <span className="badge badge-gray" style={{ fontSize: 10, opacity: 0.6 }}>⏳ Pendiente</span>
-                           )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {preview && (
-              <div style={{ padding: 20 }}>
-                <div style={{ marginBottom: 16 }}>
-                  <label style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--text-secondary)', fontWeight: 700 }}>Recinto Electoral</label>
-                  <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--gold)' }}>{preview.nombre}</div>
+              <div className="p-6 space-y-5">
+                <div>
+                  <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Recinto Seleccionado</div>
+                  <div className="text-xl font-black text-slate-900 leading-none">{preview.nombre}</div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-                  <div>
-                    <label style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-secondary)' }}>Latitud</label>
-                    <div style={{ fontFamily: 'monospace', fontSize: 13 }}>{preview.lat?.toFixed(6) || '--'}</div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    <div className="text-[9px] font-black text-slate-400 uppercase mb-1">Latitud</div>
+                    <div className="font-mono text-xs font-bold text-slate-800">{preview.lat?.toFixed(6) || '--'}</div>
                   </div>
-                  <div>
-                    <label style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-secondary)' }}>Longitud</label>
-                    <div style={{ fontFamily: 'monospace', fontSize: 13 }}>{preview.lon?.toFixed(6) || '--'}</div>
-                  </div>
-                </div>
-
-                <div style={{ fontSize: 13, padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid var(--border)', marginBottom: 16 }}>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Distrito:</span>
-                    <span style={{ fontWeight: 600, color: 'var(--blue)' }}>{preview.distrito || '--'}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Municipio:</span>
-                    <span style={{ fontWeight: 600 }}>{preview.municipio}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Dirección:</span>
-                    <span style={{ fontWeight: 500 }}>{preview.direccion || 'No registrada'}</span>
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    <div className="text-[9px] font-black text-slate-400 uppercase mb-1">Longitud</div>
+                    <div className="font-mono text-xs font-bold text-slate-800">{preview.lon?.toFixed(6) || '--'}</div>
                   </div>
                 </div>
 
+                <div className="space-y-3 bg-red-50/50 p-4 rounded-xl border border-red-100">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-slate-500 uppercase tracking-tight">Municipio</span>
+                    <span className="font-black text-red-800">{preview.municipio}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-slate-500 uppercase tracking-tight">Dirección</span>
+                    <span className="font-bold text-slate-800 line-clamp-1">{preview.direccion || '--'}</span>
+                  </div>
+                </div>
 
                 {!preview.lat && (
                   <button 
-                    className="btn btn-gold" 
-                    style={{ width: '100%', marginTop: 20, justifyContent: 'center' }}
+                    className="w-full btn btn-gold py-4 rounded-2xl flex items-center justify-center gap-3 text-sm font-black uppercase tracking-widest shadow-xl shadow-yellow-200"
                     onClick={() => openEdit(preview)}
                   >
-                    <Navigation size={16} /> Localizar Ahora
+                    <Navigation size={18} /> LOCALIZAR AHORA
                   </button>
                 )}
               </div>
@@ -474,25 +460,28 @@ export default function RecintosPage() {
         </div>
       </div>
 
-      {/* Modal Edición GPS */}
+      {/* Modal Edición GPS - RE-STYLING responsivo */}
       {editMode && selected && (
-        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setEditMode(false)}>
-          <div className="modal" style={{ maxWidth: 450 }}>
-            <div className="modal-header">
+        <div className="modal-overlay p-4 md:p-6" onClick={e => e.target === e.currentTarget && setEditMode(false)}>
+          <div className="modal max-w-lg rounded-[2rem] p-6 sm:p-8">
+            <div className="modal-header items-start mb-6">
               <div>
-                <h2 style={{ fontSize: 18, fontWeight: 700 }}>Editar Coordenadas</h2>
-                <p style={{ fontSize: 13, color:'var(--text-secondary)' }}>{selected.nombre} — {selected.municipio}</p>
+                <h2 className="text-xl font-black uppercase tracking-tight leading-none mb-1">Coordenadas</h2>
+                <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest">{selected.nombre}</p>
               </div>
-              <button onClick={() => setEditMode(false)} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--text-secondary)' }}>
+              <button 
+                onClick={() => setEditMode(false)} 
+                className="bg-slate-100 p-2 rounded-full hover:bg-slate-200 transition-colors"
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSave}>
-              <div style={{ display:'grid', gap:16, marginTop:8 }}>
-                <div className="form-group">
-                  <label className="label">Ubicación en el Mapa (Haz clic para marcar)</label>
-                  <div style={{ height: 250, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', marginBottom: 8 }}>
+            <form onSubmit={handleSave} className="space-y-6">
+              <div className="space-y-4">
+                <div className="form-group p-0">
+                  <label className="text-[10px] font-black uppercase text-slate-500 mb-3 block">Haz clic en el mapa para marcar</label>
+                  <div className="h-[250px] rounded-2xl overflow-hidden border-4 border-slate-100 shadow-inner">
                     <LocationPicker 
                       lat={form.lat ? parseFloat(form.lat) : null}
                       lon={form.lon ? parseFloat(form.lon) : null}
@@ -501,38 +490,43 @@ export default function RecintosPage() {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="form-group">
-                    <label className="label">Latitud</label>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="form-group p-0">
+                    <label className="text-[10px] font-black uppercase text-slate-500 mb-1 block">Latitud</label>
                     <input
                       type="text"
-                      className="input"
+                      className="input py-3 font-bold text-center"
                       value={form.lat}
                       onChange={e => setForm({...form, lat: e.target.value})}
                       placeholder="-17.9647"
                     />
                   </div>
-                  <div className="form-group">
-                    <label className="label">Longitud</label>
+                  <div className="form-group p-0">
+                    <label className="text-[10px] font-black uppercase text-slate-500 mb-1 block">Longitud</label>
                     <input
                       type="text"
-                      className="input"
+                      className="input py-3 font-bold text-center"
                       value={form.lon}
                       onChange={e => setForm({...form, lon: e.target.value})}
                       placeholder="-67.1102"
                     />
                   </div>
                 </div>
-                
-                <div style={{ background:'var(--bg-secondary)', padding:12, borderRadius:8, fontSize:12, color:'var(--text-secondary)' }}>
-                  <Navigation size={14} style={{ display:'inline', marginRight:6 }} />
-                  Tip: Puedes obtener estas coordenadas desde Google Maps haciendo clic derecho sobre el lugar.
-                </div>
               </div>
 
-              <div style={{ display:'flex', gap:12, marginTop:24, justifyContent:'flex-end' }}>
-                <button type="button" className="btn btn-outline" onClick={() => setEditMode(false)}>Cancelar</button>
-                <button type="submit" className="btn btn-gold" disabled={saving}>
+              <div className="flex gap-3 pt-2">
+                <button 
+                   type="button" 
+                   className="flex-1 btn btn-outline py-4 rounded-xl font-bold uppercase tracking-widest text-xs" 
+                   onClick={() => setEditMode(false)}
+                >
+                   Cancelar
+                </button>
+                <button 
+                   type="submit" 
+                   className="flex-[2] btn btn-gold py-4 rounded-xl font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2" 
+                   disabled={saving}
+                >
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                   {saving ? 'Guardando...' : 'Guardar GPS'}
                 </button>

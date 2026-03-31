@@ -86,7 +86,7 @@ CREATE POLICY "usuarios_select" ON public.usuarios FOR SELECT
 CREATE POLICY "usuarios_insert" ON public.usuarios FOR INSERT
     WITH CHECK (public.get_user_rol() IN ('superadmin', 'coordinador_dpto'));
 
-CREATE POLICY "usuarios_update" ON public.usuarios FOR UPDATE
+CREATE POLICY "usuarios_all_admin" ON public.usuarios FOR ALL
     USING (public.get_user_rol() = 'superadmin');
 
 -- ============================================================
@@ -116,6 +116,9 @@ CREATE POLICY "militantes_update" ON public.militantes FOR UPDATE
             AND municipio_id = public.get_user_municipio())
     );
 
+CREATE POLICY "militantes_delete_admin" ON public.militantes FOR DELETE
+    USING (public.get_user_rol() = 'superadmin');
+
 -- ============================================================
 -- POLÍTICAS — RESULTADOS ELECTORALES
 -- ============================================================
@@ -134,6 +137,9 @@ CREATE POLICY "resultados_update" ON public.resultados_mesa FOR UPDATE
     USING (
         public.get_user_rol() IN ('superadmin','coordinador_dpto','coordinador_muni')
     );
+
+CREATE POLICY "resultados_delete_admin" ON public.resultados_mesa FOR DELETE
+    USING (public.get_user_rol() = 'superadmin');
 
 -- ============================================================
 -- POLÍTICAS — AUDIT LOG (solo lectura para auditores y admin)
@@ -163,6 +169,9 @@ CREATE POLICY "documentos_insert" ON public.documentos FOR INSERT
         public.get_user_rol() IN ('superadmin','coordinador_dpto','coordinador_muni','capturista')
     );
 
+CREATE POLICY "documentos_delete_admin" ON public.documentos FOR DELETE
+    USING (public.get_user_rol() = 'superadmin');
+
 -- ============================================================
 -- POLÍTICAS — ACTIVIDAD MILITANTE
 -- ============================================================
@@ -173,3 +182,6 @@ CREATE POLICY "actividad_insert" ON public.actividad_militante FOR INSERT
     WITH CHECK (
         public.get_user_rol() IN ('superadmin','coordinador_dpto','coordinador_muni','capturista')
     );
+
+CREATE POLICY "actividad_delete_admin" ON public.actividad_militante FOR DELETE
+    USING (public.get_user_rol() = 'superadmin');

@@ -29,6 +29,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState(CACHE_STATS || {
     total_militantes: 0,
     mesas_reportadas: 0,
+    actas_procesadas: 0,
     total_mesas: 0,
     votos_jach: 0,
     votos_patria: 0,
@@ -36,16 +37,20 @@ export default function DashboardPage() {
     votos_nulos: 0,
   })
   const [loading, setLoading] = useState(!CACHE_STATS)
+  const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
+    setMounted(true)
     const fetchStats = async () => {
-      const [militantesRes, resumenRes] = await Promise.all([
+      const [militantesRes, resumenRes, procesadasRes] = await Promise.all([
         supabase.from('militantes').select('id', { count: 'exact', head: true }),
         supabase.from('resumen_global').select('*').single(),
+        supabase.from('resultados_mesa').select('id', { count: 'exact', head: true }).eq('estado', 'verificado')
       ])
       const newStats = {
         total_militantes: militantesRes.count ?? 0,
         mesas_reportadas: resumenRes.data?.mesas_reportadas ?? 0,
+        actas_procesadas: procesadasRes.count ?? 0,
         total_mesas: resumenRes.data?.total_mesas ?? 0,
         votos_jach: resumenRes.data?.total_jachajakisa ?? 0,
         votos_patria: resumenRes.data?.total_patria ?? 0,
@@ -65,6 +70,8 @@ export default function DashboardPage() {
   const pctJach = totalVotos > 0 ? ((stats.votos_jach / (stats.votos_jach + stats.votos_patria)) * 100).toFixed(1) : '0.0'
   const pctPatria = totalVotos > 0 ? ((stats.votos_patria / (stats.votos_jach + stats.votos_patria)) * 100).toFixed(1) : '0.0'
   const pctMesas = stats.total_mesas > 0 ? ((stats.mesas_reportadas / stats.total_mesas) * 100).toFixed(1) : '0.0'
+
+  const pctProcesadas = stats.total_mesas > 0 ? ((stats.actas_procesadas / stats.total_mesas) * 100).toFixed(1) : '0.0'
 
   const pieData = [
     { name: 'JACHAJAKISA', value: stats.votos_jach || 1 },
@@ -89,6 +96,13 @@ export default function DashboardPage() {
       sub: `${pctMesas}% de cobertura`
     },
     {
+      label: 'Actas Procesadas',
+      value: loading ? '...' : `${stats.actas_procesadas}/${stats.total_mesas}`,
+      icon: CheckCircle,
+      color: '#6366f1',
+      sub: `${pctProcesadas}% verificadas`
+    },
+    {
       label: 'JACHAJAKISA',
       value: loading ? '...' : stats.votos_jach.toLocaleString(),
       icon: Trophy,
@@ -104,147 +118,161 @@ export default function DashboardPage() {
     },
   ]
 
+  if (!mounted) return <div style={{ height: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>Cargando panel...</div>
+
   return (
-    <div>
+    <div className="space-y-6">
       {/* Header */}
-      <div style={{ marginBottom: 28 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+      <div>
+        <div className="flex items-center gap-2 mb-2">
           <Zap size={20} color="var(--gold)" />
-          <h1 style={{ fontSize: 22, fontWeight: 800 }}>
+          <h1 className="text-xl md:text-2xl font-extrabold">
             Panel de Control — <span className="gradient-text">Elecciones 2026</span>
           </h1>
         </div>
-        <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+        <p className="text-sm text-slate-500 font-medium">
           Monitoreo en tiempo real · Oruro, Bolivia · Actualización automática cada 30 segundos
         </p>
       </div>
 
-      {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 24 }}>
+      {/* KPIs Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
         {kpis.map((k) => (
-          <div key={k.label} className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
+          <div key={k.label} className="kpi-card transition-all hover:scale-[1.02] p-3 sm:p-5">
+            <div className="flex justify-between items-start mb-2 sm:mb-4">
               <div style={{
-                width: 40, height: 40, borderRadius: 10,
+                width: 32, height: 32, borderRadius: 8,
                 background: `${k.color}18`,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}>
                 <k.icon size={20} color={k.color} />
               </div>
-              <span className="badge badge-green" style={{ fontSize: 10 }}>LIVE</span>
+              <span className="badge badge-green text-[10px]">LIVE</span>
             </div>
-            <div style={{ fontSize: 28, fontWeight: 800, color: k.color, marginBottom: 4 }}>
+            <div className="text-xl sm:text-3xl font-black mb-1 leading-tight" style={{ color: k.color }}>
               {k.value}
             </div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 2 }}>
+            <div className="text-[10px] sm:text-sm font-bold text-slate-900 mb-0.5 sm:mb-1">
               {k.label}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{k.sub}</div>
+            <div className="text-[9px] sm:text-xs text-slate-500 font-medium">{k.sub}</div>
           </div>
         ))}
       </div>
 
-      {/* VS Banner */}
-      <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-          <div style={{ textAlign: 'center', flex: 1 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>JACHAJAKISA</div>
-            <div style={{ fontSize: 36, fontWeight: 900, color: '#f5c518' }}>{pctJach}%</div>
-            <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{stats.votos_jach.toLocaleString()} votos</div>
+      {/* VS Banner - Responsive Flex */}
+      <div className="card p-4 md:p-6">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-6 md:gap-4">
+          <div className="text-center flex-1 w-full">
+            <div className="text-xs font-bold text-slate-400 mb-1 tracking-widest uppercase">JACHAJAKISA</div>
+            <div className="text-4xl md:text-5xl font-black text-yellow-500 leading-none mb-2">{pctJach}%</div>
+            <div className="text-sm font-bold text-slate-500 bg-slate-50 py-1 px-3 rounded-full inline-block">
+              {stats.votos_jach.toLocaleString()} votos
+            </div>
           </div>
-          <div style={{ textAlign: 'center', padding: '0 16px' }}>
-            <div style={{
-              width: 48, height: 48, borderRadius: '50%',
-              border: '2px solid var(--border)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)'
-            }}>VS</div>
+          
+          <div className="flex items-center justify-center p-2">
+            <div className="w-12 h-12 rounded-full border-2 border-slate-200 flex items-center justify-center text-sm font-black text-slate-400 bg-white shadow-sm">
+              VS
+            </div>
           </div>
-          <div style={{ textAlign: 'center', flex: 1 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>PATRIA-ORURO</div>
-            <div style={{ fontSize: 36, fontWeight: 900, color: '#e63946' }}>{pctPatria}%</div>
-            <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{stats.votos_patria.toLocaleString()} votos</div>
+          
+          <div className="text-center flex-1 w-full">
+            <div className="text-xs font-bold text-slate-400 mb-1 tracking-widest uppercase">PATRIA-ORURO</div>
+            <div className="text-4xl md:text-5xl font-black text-red-600 leading-none mb-2">{pctPatria}%</div>
+            <div className="text-sm font-bold text-slate-500 bg-slate-50 py-1 px-3 rounded-full inline-block">
+              {stats.votos_patria.toLocaleString()} votos
+            </div>
           </div>
         </div>
 
         {/* Progress bar */}
-        <div style={{ marginTop: 16 }}>
-          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden' }}>
-            <div style={{
+        <div className="mt-8">
+          <div className="flex h-3 rounded-full overflow-hidden bg-slate-100 p-0.5 border border-slate-200">
+            <div className="rounded-full transition-all duration-1000 shadow-sm" style={{
               width: `${pctJach}%`,
-              background: 'linear-gradient(90deg, #f5c518, #e6b800)',
-              transition: 'width 1s ease'
+              background: 'linear-gradient(90deg, #f5c518, #eab308)'
             }} />
-            <div style={{
-              flex: 1,
-              background: 'linear-gradient(90deg, #e63946, #c82333)',
+            <div className="flex-1 rounded-full bg-red-600 shadow-sm transition-all duration-1000" style={{
+              background: 'linear-gradient(90deg, #dc2626, #b91c1c)'
             }} />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
-            <span>Blancos: {stats.votos_blancos.toLocaleString()}</span>
-            <span>Nulos: {stats.votos_nulos.toLocaleString()}</span>
-            <span>Total válidos: {(stats.votos_jach + stats.votos_patria).toLocaleString()}</span>
+          <div className="flex flex-wrap justify-between gap-2 mt-3 text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-tighter">
+            <span className="bg-slate-50 px-2 py-1 rounded-md border border-slate-100">Blancos: {stats.votos_blancos.toLocaleString()}</span>
+            <span className="bg-slate-50 px-2 py-1 rounded-md border border-slate-100">Nulos: {stats.votos_nulos.toLocaleString()}</span>
+            <span className="bg-slate-900 text-white px-3 py-1 rounded-md shadow-sm">Total válidos: {(stats.votos_jach + stats.votos_patria).toLocaleString()}</span>
           </div>
         </div>
       </div>
 
-      {/* Charts */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 20 }}>
-        {/* Timeline */}
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>Evolución del Conteo</h3>
-            <span className="badge badge-yellow">Acumulado</span>
+      {/* Charts Grid - Responsive */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Timeline Chart */}
+        <div className="card lg:col-span-2">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest flex items-center gap-2">
+              <TrendingUp size={16} className="text-red-700" />
+              Evolución del Conteo
+            </h3>
+            <span className="badge badge-yellow text-[10px] px-3">EN VIVO</span>
           </div>
-          <ResponsiveContainer width="100%" height={240}>
-            <AreaChart data={mockTimeline}>
-              <defs>
-                <linearGradient id="colorJach" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f5c518" stopOpacity={0.3}/>
-                  <stop offset="95%" stopColor="#f5c518" stopOpacity={0}/>
-                </linearGradient>
-                <linearGradient id="colorPatria" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#e63946" stopOpacity={0.3}/>
-                  <stop offset="95%" stopColor="#e63946" stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e2d4a" />
-              <XAxis dataKey="hora" stroke="#8899bb" tick={{ fontSize: 11 }} />
-              <YAxis stroke="#8899bb" tick={{ fontSize: 11 }} />
-              <Tooltip
-                contentStyle={{ background: '#111827', border: '1px solid #1e2d4a', borderRadius: 8 }}
-                labelStyle={{ color: '#f0f4ff' }}
-              />
-              <Area type="monotone" dataKey="jach" name="JACHAJAKISA" stroke="#f5c518" fill="url(#colorJach)" strokeWidth={2} />
-              <Area type="monotone" dataKey="patria" name="PATRIA-ORURO" stroke="#e63946" fill="url(#colorPatria)" strokeWidth={2} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <div className="h-[280px] w-full">
+            <ResponsiveContainer width="99.9%" height="100%">
+              <AreaChart data={mockTimeline}>
+                <defs>
+                  <linearGradient id="colorJach" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#f5c518" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#f5c518" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="colorPatria" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#dc2626" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#dc2626" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis dataKey="hora" stroke="#64748b" tick={{ fontSize: 10, fontWeight: 600 }} axisLine={false} tickLine={false} dy={10} />
+                <YAxis stroke="#64748b" tick={{ fontSize: 10, fontWeight: 600 }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
+                  labelStyle={{ color: '#0f172a', fontWeight: 800, marginBottom: 4 }}
+                />
+                <Area type="monotone" dataKey="jach" name="JACHAJAKISA" stroke="#f5c518" fill="url(#colorJach)" strokeWidth={3} />
+                <Area type="monotone" dataKey="patria" name="PATRIA-ORURO" stroke="#dc2626" fill="url(#colorPatria)" strokeWidth={3} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </div>
 
-        {/* Pie chart */}
+        {/* Pie Chart */}
         <div className="card">
-          <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 20 }}>Distribución de Votos</h3>
-          <ResponsiveContainer width="100%" height={240}>
-            <PieChart>
-              <Pie
-                data={pieData}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={90}
-                paddingAngle={3}
-                dataKey="value"
-              >
-                {pieData.map((_, i) => (
-                  <Cell key={i} fill={COLORS_PIE[i % COLORS_PIE.length]} />
-                ))}
-              </Pie>
-              <Legend
-                formatter={(val) => <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{val}</span>}
-              />
-              <Tooltip contentStyle={{ background: '#111827', border: '1px solid #1e2d4a', borderRadius: 8 }} />
-            </PieChart>
-          </ResponsiveContainer>
+          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-6 flex items-center gap-2">
+            <Zap size={16} className="text-yellow-500" />
+            Distribución
+          </h3>
+          <div className="h-[280px] w-full">
+            <ResponsiveContainer width="99.9%" height="100%">
+              <PieChart>
+                <Pie
+                  data={pieData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={90}
+                  paddingAngle={5}
+                  dataKey="value"
+                >
+                  {pieData.map((_, i) => (
+                    <Cell key={i} fill={COLORS_PIE[i % COLORS_PIE.length]} />
+                  ))}
+                </Pie>
+                <Legend
+                  verticalAlign="bottom"
+                  formatter={(val) => <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">{val}</span>}
+                />
+                <Tooltip contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       </div>
     </div>

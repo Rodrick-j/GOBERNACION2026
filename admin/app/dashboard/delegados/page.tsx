@@ -4,7 +4,7 @@ import { appCache, supabase } from '@/lib/supabase'
 import {
   ClipboardList, Search, TrendingUp, AlertCircle,
   CheckCircle, Loader2, Download, Building, Users,
-  Edit2, X, Save
+  Edit2, X, Save, Plus, MapPin, Shield
 } from 'lucide-react'
 
 // Util function for percentage
@@ -17,14 +17,22 @@ export default function DelegadosPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filterMunicipio, setFilterMunicipio] = useState('')
+  const [filterJefe, setFilterJefe] = useState('all') // 'all', 'with', 'without'
   
   const [recintos, setRecintos] = useState<any[]>([])
   const [municipios, setMunicipios] = useState<string[]>([])
   
-  // Modal State
   const [editingRecinto, setEditingRecinto] = useState<any>(null)
   const [editMesasCount, setEditMesasCount] = useState<number>(0)
   const [savingMesas, setSavingMesas] = useState(false)
+
+  // Management Modal (Assigning People)
+  const [managingRecinto, setManagingRecinto] = useState<any>(null)
+  const [recintoMesas, setRecintoMesas] = useState<any[]>([])
+  const [militanteSearch, setMilitanteSearch] = useState('')
+  const [availableMilitantes, setAvailableMilitantes] = useState<any[]>([])
+  const [loadingManagement, setLoadingManagement] = useState(false)
+  const [assigningToMesa, setAssigningToMesa] = useState<number | null>(null)
   
   // Stats inicializados con caché si existe
   const [stats, setStats] = useState(appCache.delegadosStats || {
@@ -38,6 +46,7 @@ export default function DelegadosPage() {
     // Si ya tenemos estadísticas en caché, no mostramos el loader principal
     if (!appCache.delegadosStats) setLoading(true)
     
+    // 1. Fetch recintos details
     const { data: recintosData, error } = await supabase
       .from('recintos')
       .select(`
@@ -48,8 +57,7 @@ export default function DelegadosPage() {
             provincias (nombre)
           )
         ),
-        mesas:mesas(count),
-        delegados:militantes(count)
+        mesas:mesas(count)
       `)
       .order('nombre')
 
@@ -58,6 +66,28 @@ export default function DelegadosPage() {
       setLoading(false)
       return
     }
+
+    // 2. Fetch all militants who HAVE a mesa_id (to count real delegates)
+    const { data: delegatesData } = await supabase
+      .from('militantes')
+      .select('recinto_id')
+      .not('mesa_id', 'is', null)
+
+    const delegatesCountMap = (delegatesData || []).reduce((acc: any, curr: any) => {
+      acc[curr.recinto_id] = (acc[curr.recinto_id] || 0) + 1
+      return acc
+    }, {})
+
+    // 3. Fetch Jefes de Recinto
+    const { data: jefesData } = await supabase
+      .from('militantes')
+      .select('id, nombre, recinto_id')
+      .eq('cargo_interno', 'JEFE DE RECINTO')
+
+    const jefesMap = (jefesData || []).reduce((acc: any, curr: any) => {
+      acc[curr.recinto_id] = curr
+      return acc
+    }, {})
 
     const rc = recintosData || []
     let tMesas = 0
@@ -68,7 +98,9 @@ export default function DelegadosPage() {
       const prov = r.zonas?.municipios?.provincias?.nombre || 'Desconocido'
       
       const mesasCount = Array.isArray(r.mesas) ? r.mesas[0]?.count || 0 : (r.mesas as unknown as {count:number})?.count || r.mesas || 0
-      const delegadosCount = Array.isArray(r.delegados) ? r.delegados[0]?.count || 0 : (r.delegados as unknown as {count:number})?.count || r.delegados || 0
+      
+      // Contar solo delegados reales (los que tienen mesa_id)
+      const delegadosCount = delegatesCountMap[r.id] || 0
       
       tMesas += mesasCount
       tDelegados += delegadosCount
@@ -82,7 +114,8 @@ export default function DelegadosPage() {
         provincia: prov,
         mesas: mesasCount,
         delegados: delegadosCount,
-        cobertura: cobertura
+        cobertura: cobertura,
+        jefe: jefesMap[r.id] || null
       }
     })
 
@@ -159,13 +192,97 @@ export default function DelegadosPage() {
     }
   }
 
+  // --- LOGIC FOR ASSIGNING DELEGATES ---
+  const handleManageDelegados = async (recinto: any) => {
+    setManagingRecinto(recinto)
+    setLoadingManagement(true)
+    setMilitanteSearch('')
+    setAvailableMilitantes([])
+    setAssigningToMesa(null)
+
+    // Fetch mesas and their assigned militantes
+    const { data: mesasData } = await supabase
+      .from('mesas')
+      .select('id, numero, militantes(id, nombre, apellido_paterno, apellido_materno, ci, cargo_interno)')
+      .eq('recinto_id', recinto.id)
+      .order('numero')
+
+    // Fetch potential Jefe de Recinto (someone with cargo_interno = 'JEFE DE RECINTO' in this school)
+    const { data: jefeData } = await supabase
+      .from('militantes')
+      .select('id, nombre, apellido_paterno, ci')
+      .eq('recinto_id', recinto.id)
+      .eq('cargo_interno', 'JEFE DE RECINTO')
+      .maybeSingle()
+
+    setRecintoMesas(mesasData || [])
+    setManagingRecinto({ ...recinto, jefe: jefeData })
+    setLoadingManagement(false)
+  }
+
+  const searchMilitantes = async (text: string) => {
+    setMilitanteSearch(text)
+    if (text.length < 2) {
+      setAvailableMilitantes([])
+      return
+    }
+
+    // Buscar militantes que no tengan mesa asignada O que esten en este recinto
+    const { data } = await supabase
+      .from('militantes')
+      .select('id, nombre, apellido_paterno, ci, mesa_id, recintos(nombre)')
+      .or(`nombre.ilike.%${text}%,apellido_paterno.ilike.%${text}%,ci.ilike.%${text}%`)
+      .limit(10)
+
+    setAvailableMilitantes(data || [])
+  }
+
+  const assignMesaToMilitante = async (militanteId: string, mesaId: number | null) => {
+    // Si desasignamos, también borramos el recinto_id para que ya no cuente en la escuela
+    // Si asignamos, aseguramos que tenga el recinto_id correcto
+    const { error } = await supabase
+      .from('militantes')
+      .update({ 
+        mesa_id: mesaId,
+        recinto_id: mesaId === null ? null : managingRecinto.id
+      })
+      .eq('id', militanteId)
+
+    if (error) {
+      alert(`Error al asignar: ${error.message}`)
+    } else {
+      // Recargar datos localmente
+      if (managingRecinto) handleManageDelegados(managingRecinto)
+      fetchData() // Actualizar tabla principal
+    }
+  }
+
+  const setJefeRecinto = async (militanteId: string, isRemoving: boolean = false) => {
+    const { error } = await supabase
+      .from('militantes')
+      .update({ 
+          cargo_interno: isRemoving ? null : 'JEFE DE RECINTO',
+          recinto_id: isRemoving ? null : managingRecinto.id // Si removemos, borramos el recinto_id
+      })
+      .eq('id', militanteId)
+
+    if (error) {
+      alert(`Error: ${error.message}`)
+    } else {
+      if (managingRecinto) handleManageDelegados(managingRecinto)
+      fetchData()
+    }
+  }
+
   const filtered = useMemo(() => {
     return recintos.filter(r => {
       if (search && !r.nombre.toLowerCase().includes(search.toLowerCase()) && !r.municipio.toLowerCase().includes(search.toLowerCase())) return false
       if (filterMunicipio && r.municipio !== filterMunicipio) return false
+      if (filterJefe === 'with' && !r.jefe) return false
+      if (filterJefe === 'without' && r.jefe) return false
       return true
     })
-  }, [recintos, search, filterMunicipio])
+  }, [recintos, search, filterMunicipio, filterJefe])
 
   return (
     <div style={{ width: '100%', padding: '0 10px', position: 'relative' }}>
@@ -236,6 +353,11 @@ export default function DelegadosPage() {
             <option value="">Todos los Municipios</option>
             {municipios.map(m => <option key={m} value={m}>{m}</option>)}
           </select>
+          <select className="input" style={{ width: 140 }} value={filterJefe} onChange={e => setFilterJefe(e.target.value)}>
+            <option value="all">Mando (Todos)</option>
+            <option value="with">Con Jefe</option>
+            <option value="without">Sin Jefe</option>
+          </select>
           <button className="btn btn-outline" style={{ whiteSpace:'nowrap' }}>
             <Download size={15} /> Exportar Excel
           </button>
@@ -260,9 +382,11 @@ export default function DelegadosPage() {
                 <tr>
                   <th>Recinto Electoral</th>
                   <th>Ubicación</th>
-                  <th style={{ textAlign: 'center' }}>Total Mesas</th>
-                  <th style={{ textAlign: 'center' }}>Delegados Asignados</th>
-                  <th style={{ width: '25%' }}>Estado de Cobertura</th>
+                  <th style={{ textAlign: 'center' }}>Mesas</th>
+                  <th style={{ textAlign: 'center' }}>Mando</th>
+                  <th style={{ textAlign: 'center' }}>Delegados</th>
+                  <th style={{ width: '20%' }}>Estado de Cobertura</th>
+                  <th style={{ width: 100, textAlign: 'center' }}>Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -298,9 +422,24 @@ export default function DelegadosPage() {
                       </div>
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <span className={`badge ${r.delegados >= r.mesas ? 'badge-green' : r.delegados > 0 ? 'badge-yellow' : 'badge-red'}`} style={{ fontSize: 12, padding: '4px 10px' }}>
+                       {r.jefe ? (
+                         <div title={`Jefe: ${r.jefe.nombre}`} style={{ color: 'var(--green)', display: 'flex', justifyContent: 'center' }}>
+                            <Shield size={16} />
+                         </div>
+                       ) : (
+                         <div title="Sin Jefe de Recinto" style={{ color: 'var(--red)', opacity: 0.3, display: 'flex', justifyContent: 'center' }}>
+                            <Shield size={16} />
+                         </div>
+                       )}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <button 
+                        onClick={() => handleManageDelegados(r)}
+                        className={`badge ${r.delegados >= r.mesas ? 'badge-green' : r.delegados > 0 ? 'badge-yellow' : 'badge-red'}`} 
+                        style={{ fontSize: 12, padding: '4px 10px', cursor: 'pointer', border: 'none' }}
+                      >
                         {r.delegados}
-                      </span>
+                      </button>
                     </td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -326,6 +465,17 @@ export default function DelegadosPage() {
                         {r.mesas - r.delegados > 0 
                           ? `Faltan ${r.mesas - r.delegados} delegados mínimo` 
                           : 'Mesas 100% cubiertas'}
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <button 
+                          className="btn btn-gold" 
+                          style={{ padding: '6px 12px', fontSize: 12, borderRadius: 8, display: 'flex', alignItems: 'center', gap: 6 }}
+                          onClick={() => handleManageDelegados(r)}
+                        >
+                          <Users size={14} /> Gestionar
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -420,6 +570,239 @@ export default function DelegadosPage() {
                 {savingMesas ? <Loader2 size={16} className="animate-spin" /> : <><Save size={16} /> Guardar</>}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE GESTIÓN DE DELEGADOS (ASIGNACIÓN) */}
+      {managingRecinto && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 9999, padding: 12
+        }}>
+          <div className="card shadow-2xl animate-in fade-in zoom-in duration-300" style={{ 
+            width: 500, maxWidth: '100%', maxHeight: '92vh', padding: 0,
+            overflow: 'hidden', display: 'flex', flexDirection: 'column',
+            borderRadius: 24, border: '1px solid rgba(245,197,24,0.3)',
+            background: 'var(--bg-card)'
+          }}>
+            {/* Header Institucional */}
+            <div style={{ 
+              padding: '24px 20px', 
+              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+              borderBottom: '2px solid var(--gold)',
+              position: 'relative'
+            }}>
+              <div className="flex justify-between items-start">
+                <div style={{ flex: 1 }}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="bg-red-600 p-1 rounded-md"><Users size={14} color="white" /></div>
+                    <span style={{ fontSize: 10, fontWeight: 900, color: 'var(--gold)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+                      Estructura Electoral 2026
+                    </span>
+                  </div>
+                  <h3 style={{ fontSize: 18, fontWeight: 900, color: '#fff', lineHeight: 1.2 }}>{managingRecinto.nombre}</h3>
+                  <div className="flex items-center gap-2 mt-1">
+                    <MapPin size={10} color="var(--text-secondary)" />
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{managingRecinto.municipio}, {managingRecinto.provincia}</span>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setManagingRecinto(null)}
+                  style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: 'white', cursor: 'pointer', padding: 8, borderRadius: 12 }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: 20, background: 'var(--bg-secondary)' }}>
+              {loadingManagement ? (
+                <div style={{ padding: 60, textAlign: 'center' }}>
+                    <Loader2 size={32} className="animate-spin" color="var(--gold)" style={{ display:'inline' }} />
+                    <p style={{ marginTop: 12, fontSize: 13, color: 'var(--text-secondary)' }}>Sincronizando con padrón...</p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {/* SECCIÓN: JEFE DE RECINTO */}
+                  <div>
+                    <div className="flex items-center justify-between mb-3 px-1">
+                        <h4 style={{ fontSize: 11, fontWeight: 900, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            Comandante de Recinto
+                        </h4>
+                        {!managingRecinto.jefe && <div className="badge badge-red" style={{ fontSize: 9 }}>REQUERIDO</div>}
+                    </div>
+                    
+                    <div style={{ 
+                        background: managingRecinto.jefe ? 'linear-gradient(to right, rgba(245,197,24,0.1), transparent)' : 'rgba(255,255,255,0.02)',
+                        border: managingRecinto.jefe ? '1px solid rgba(245,197,24,0.3)' : '1px dashed var(--border)',
+                        borderRadius: 16, padding: '16px 20px', transition: 'all 0.3s'
+                    }}>
+                        {managingRecinto.jefe ? (
+                        <div className="flex items-center gap-4">
+                            <div className="avatar" style={{ width: 48, height: 48, fontSize: 16 }}>
+                                {managingRecinto.jefe.nombre?.[0]}{managingRecinto.jefe.apellido_paterno?.[0]}
+                            </div>
+                            <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: 14, fontWeight: 800 }}>{managingRecinto.jefe.nombre} {managingRecinto.jefe.apellido_paterno}</div>
+                                <div style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                                    <Shield size={10} /> Mando General de Escuela
+                                </div>
+                                <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 2 }}>CI: {managingRecinto.jefe.ci}</div>
+                            </div>
+                            <button 
+                                onClick={() => setJefeRecinto(managingRecinto.jefe.id, true)}
+                                className="btn btn-outline" style={{ padding: 8, borderRadius: 10, borderColor: 'rgba(230,57,70,0.2)', color: 'var(--red)' }}
+                            ><X size={16} /></button>
+                        </div>
+                        ) : (
+                        <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                            <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12 }}>No hay un Jefe de Recinto asignado para coordinar este colegio.</p>
+                            <button 
+                                onClick={() => setAssigningToMesa(-1)}
+                                className="btn btn-gold" style={{ width: '100%', borderRadius: 12 }}
+                            >
+                                <Plus size={16} /> Asignar Comandante
+                            </button>
+                        </div>
+                        )}
+                    </div>
+                  </div>
+
+                  {/* SECCIÓN: MESAS */}
+                  <div>
+                    <div className="flex items-center justify-between mb-3 px-1">
+                        <h4 style={{ fontSize: 11, fontWeight: 900, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            Delegados por Mesa ({recintoMesas.filter(m => m.militantes?.[0]).length}/{recintoMesas.length})
+                        </h4>
+                        <div className="flex gap-1">
+                            <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--green)' }}></div>
+                            <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--red)' }}></div>
+                        </div>
+                    </div>
+
+                    <div className="space-y-3">
+                        {recintoMesas.map((m: any) => {
+                        const delegado = Array.isArray(m.militantes) ? m.militantes[0] : (m.militantes as any)
+                        return (
+                            <div key={m.id} style={{ 
+                                background: 'var(--bg-card)', 
+                                borderRadius: 16, 
+                                padding: '12px 16px',
+                                border: delegado ? '1px solid var(--border)' : '1px solid rgba(230,57,70,0.15)',
+                                display: 'flex', alignItems: 'center', gap: 12,
+                                transition: 'all 0.2s'
+                            }}>
+                                <div style={{ 
+                                    width: 36, height: 36, borderRadius: 12, 
+                                    background: delegado ? 'rgba(46,204,113,0.1)' : 'rgba(230,57,70,0.05)',
+                                    color: delegado ? 'var(--green)' : 'var(--red)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontSize: 12, fontWeight: 900, flexShrink: 0
+                                }}>
+                                    {m.numero}
+                                </div>
+                                <div style={{ flex: 1, overflow: 'hidden' }}>
+                                    <div className="flex items-center gap-2">
+                                        <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-secondary)' }}>MESA</span>
+                                    </div>
+                                    {delegado ? (
+                                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                                        {delegado.nombre} {delegado.apellido_paterno}
+                                    </div>
+                                    ) : (
+                                    <div style={{ fontSize: 11, color: 'rgba(230,57,70,0.6)', fontWeight: 500, fontStyle: 'italic' }}>
+                                        Cupo disponible
+                                    </div>
+                                    )}
+                                </div>
+                                
+                                {delegado ? (
+                                    <button 
+                                        onClick={() => assignMesaToMilitante(delegado.id, null)}
+                                        style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', padding: 8, cursor: 'pointer' }}
+                                    ><X size={16} /></button>
+                                ) : (
+                                    <button 
+                                        onClick={() => setAssigningToMesa(m.id)}
+                                        className="btn btn-outline" style={{ padding: '6px 12px', fontSize: 11, borderRadius: 10, height: 'auto', borderWidth: 1 }}
+                                    >Asignar</button>
+                                ) }
+                            </div>
+                        )
+                        })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* SECCIÓN DE BÚSQUEDA FLOTANTE (ESTILO POCKET) */}
+            {assigningToMesa && (
+              <div style={{ 
+                position: 'absolute', bottom: 15, right: 15,
+                width: 260, maxWidth: '85%',
+                background: 'var(--bg-card)', 
+                border: '1px solid var(--gold)',
+                padding: '6px',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.8)',
+                zIndex: 100,
+                borderRadius: 12,
+                animation: 'pocketSlide 0.2s ease-out'
+              }}>
+                <style>{`
+                    @keyframes pocketSlide { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+                `}</style>
+                <div className="flex justify-between items-center mb-1 px-1">
+                    <span style={{ fontSize: 8, fontWeight: 900, color: 'var(--gold)', textTransform: 'uppercase' }}>
+                        {assigningToMesa === -1 ? 'Buscar Jefe' : 'Asignar Mesa'}
+                    </span>
+                  <button onClick={() => setAssigningToMesa(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', padding: 1, cursor: 'pointer' }}>
+                    <X size={10} />
+                  </button>
+                </div>
+                
+                <div style={{ position: 'relative', marginBottom: 6 }}>
+                  <Search size={10} style={{ position:'absolute', left:8, top:'50%', transform:'translateY(-50%)', color:'var(--gold)', opacity: 0.5 }} />
+                  <input 
+                    autoFocus
+                    className="input" 
+                    style={{ paddingLeft: 24, height: 28, borderRadius: 6, fontSize: 11, background: 'rgba(0,0,0,0.4)', border: '1px solid var(--border)' }}
+                    placeholder="CI o nombre..." 
+                    value={militanteSearch}
+                    onChange={e => searchMilitantes(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-0.5 max-h-36 overflow-y-auto pr-1">
+                  {availableMilitantes.map(ml => (
+                    <div 
+                      key={ml.id} 
+                      className="p-1 hover:bg-white/5 rounded-md cursor-pointer flex justify-between items-center border border-transparent hover:border-gold/10 transition-all"
+                      onClick={() => {
+                        if (assigningToMesa === -1) {
+                          setJefeRecinto(ml.id)
+                        } else {
+                          assignMesaToMilitante(ml.id, assigningToMesa)
+                        }
+                        setAssigningToMesa(null)
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <div className="avatar" style={{ width: 18, height: 18, fontSize: 7 }}>{ml.nombre?.[0]}</div>
+                        <div style={{ fontSize: 9, fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140 }}>
+                            {ml.nombre} {ml.apellido_paterno}
+                        </div>
+                      </div>
+                      {!ml.mesa_id && <Plus size={8} color="var(--gold)" />}
+                      {ml.mesa_id && <span style={{ fontSize: 6, color: 'var(--red)' }}>X</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

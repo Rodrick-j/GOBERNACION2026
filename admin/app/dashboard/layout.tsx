@@ -4,20 +4,21 @@ import { appCache, supabase } from '@/lib/supabase'
 import {
   LayoutDashboard, Users, Vote, Map, FileText,
   Settings, LogOut, Shield, ChevronRight,
-  TrendingUp, AlertCircle, Activity, Lock, MapPin, ClipboardList
+  TrendingUp, AlertCircle, Activity, Lock, MapPin, ClipboardList,
+  Menu, X
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 
 const navItems = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, section: null },
-  { label: 'Militantes', href: '/dashboard/militantes', icon: Users, section: 'REGISTRO' },
-  { label: 'Control Electoral', href: '/dashboard/control', icon: Vote, section: 'ELECTORAL' },
-  { label: 'Recintos (GPS)', href: '/dashboard/recintos', icon: MapPin, section: 'ELECTORAL' },
-  { label: 'Delegados de Mesa', href: '/dashboard/delegados', icon: ClipboardList, section: 'ELECTORAL' },
-  { label: 'Mapa en Vivo', href: '/dashboard/mapa', icon: Map, section: 'ELECTORAL' },
-  { label: 'Reportes', href: '/dashboard/reportes', icon: FileText, section: 'ANÁLISIS' },
-  { label: 'Auditoría', href: '/dashboard/auditoria', icon: Lock, section: 'ANÁLISIS' },
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, section: null, key: 'dashboard' },
+  { label: 'Militantes', href: '/dashboard/militantes', icon: Users, section: 'REGISTRO', key: 'militantes' },
+  { label: 'Control Electoral', href: '/dashboard/control', icon: Vote, section: 'ELECTORAL', key: 'control' },
+  { label: 'Recintos (GPS)', href: '/dashboard/recintos', icon: MapPin, section: 'ELECTORAL', key: 'recintos' },
+  { label: 'Delegados de Mesa', href: '/dashboard/delegados', icon: ClipboardList, section: 'ELECTORAL', key: 'delegados' },
+  { label: 'Mapa en Vivo', href: '/dashboard/mapa', icon: Map, section: 'ELECTORAL', key: 'mapa' },
+  { label: 'Reportes', href: '/dashboard/reportes', icon: FileText, section: 'ANÁLISIS', key: 'reportes' },
+  { label: 'Auditoría', href: '/dashboard/auditoria', icon: Lock, section: 'ANÁLISIS', key: 'auditoria' },
 ]
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -27,6 +28,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [profile, setProfile] = useState<any>(null)
   const [mounted, setMounted] = useState(false)
   const [isOnline, setIsOnline] = useState(true)
+  const [showSidebar, setShowSidebar] = useState(false)
   const isFetchingRef = useRef(false)
 
   useEffect(() => {
@@ -42,33 +44,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [])
 
   useEffect(() => {
-    // Si ya tenemos el usuario en caché, no bloqueamos nada
-    if (appCache.user) {
-      setUser(appCache.user)
-      setMounted(true)
-      return
-    }
-
     if (isFetchingRef.current) return
     isFetchingRef.current = true
     setMounted(true)
+
+    // Carga inmediata si existe en cache
+    if (appCache.user) setUser(appCache.user)
+    if (appCache.userProfile) setProfile(appCache.userProfile)
     
     supabase.auth.getUser().then(async ({ data, error }: { data: { user: any }, error: any }) => {
       if (error || !data.user) {
-        console.error('Auth error or user not found:', error)
-        // Si hay error de refresco (o cualquier error de sesión), limpiamos y mandamos a login
-        await supabase.auth.signOut()
-        appCache.user = null
-        appCache.userProfile = null
-        router.push('/login')
+        if (!appCache.user) {
+          router.push('/login')
+        }
       } else {
         setUser(data.user)
         appCache.user = data.user
         
-        // Cargar el perfil real (nombre, rol)
+        // Refrescar perfil en segundo plano
         const { data: profileVal } = await supabase
           .from('usuarios')
-          .select('nombre, apellido, roles(nombre)')
+          .select('nombre, apellido, permisos, roles(nombre)')
           .eq('id', data.user.id)
           .single()
         
@@ -77,10 +73,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           appCache.userProfile = profileVal
         }
       }
-    }).catch(async (err: any) => {
-      console.error('Fatal auth error:', err)
-      await supabase.auth.signOut()
-      router.push('/login')
     }).finally(() => {
       isFetchingRef.current = false
     })
@@ -94,10 +86,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   let lastSection = ''
 
   return (
-    <div style={{ display: 'flex', width: '100%' }}>
+    <div style={{ display: 'flex', width: '100%', position: 'relative' }}>
+      {/* Sidebar Overlay (Mobile) */}
+      {showSidebar && (
+        <div 
+          onClick={() => setShowSidebar(false)}
+          className="modal-overlay" 
+          style={{ zIndex: 45, opacity: 0.5 }} 
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="sidebar-logo">
+      <aside className={`sidebar ${showSidebar ? 'sidebar-open' : ''}`}>
+        <div className="sidebar-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{
               width: 40, height: 40,
@@ -112,19 +113,37 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <div style={{ fontSize: 11, color: '#8899bb' }}>Sistema Electoral 2026</div>
             </div>
           </div>
+          <button 
+            onClick={() => setShowSidebar(false)}
+            className="md:hidden"
+            style={{ background: 'transparent', border: 'none', color: '#8899bb', padding: 4 }}
+          >
+            <X size={24} />
+          </button>
         </div>
 
         <nav className="sidebar-nav">
-          {navItems.map((item) => {
-            const showSection = item.section && item.section !== lastSection
-            if (item.section) lastSection = item.section
+          {navItems.filter(item => {
+            // El Superadmin siempre ve todo
+            if (profile?.roles?.nombre === 'superadmin') return true
+            // Si no hay perfil aún, no mostramos nada
+            if (!profile) return false
+            // Filtramos por la clave de permisos
+            return profile.permisos?.[item.key] !== false
+          }).map((item, idx, filteredArr) => {
+            const showSection = item.section && (idx === 0 || filteredArr[idx-1].section !== item.section)
             const active = pathname === item.href
             return (
               <div key={item.href}>
                 {showSection && (
                   <div className="nav-section">{item.section}</div>
                 )}
-                <Link href={item.href} className={`nav-item ${active ? 'active' : ''}`} prefetch={true}>
+                <Link 
+                  href={item.href} 
+                  className={`nav-item ${active ? 'active' : ''}`} 
+                  prefetch={true}
+                  onClick={() => setShowSidebar(false)}
+                >
                   <item.icon size={18} />
                   <span>{item.label}</span>
                   {active && <ChevronRight size={14} style={{ marginLeft: 'auto' }} />}
@@ -160,8 +179,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <main className="main">
         {/* Topbar */}
         <div className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Activity size={16} color="var(--green)" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button 
+              onClick={() => setShowSidebar(!showSidebar)}
+              className="md:hidden p-2 rounded-lg hover:bg-gray-100 transition-colors"
+              title="Menu"
+            >
+              {showSidebar ? <X size={20} /> : <Menu size={20} />}
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} className="hidden sm:flex">
+              <Activity size={16} color="var(--green)" />
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Sistema activo</span>
             <span className="pulse" style={{
               width: 8, height: 8, borderRadius: '50%',
@@ -173,8 +201,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="hidden lg:block">
               {mounted ? new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''}
             </span>
             <div className="badge badge-yellow">ORURO 2026</div>

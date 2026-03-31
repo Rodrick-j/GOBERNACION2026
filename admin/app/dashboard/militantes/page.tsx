@@ -2,9 +2,9 @@
 import { useEffect, useState, useCallback } from 'react'
 import { appCache, supabase, logAuditAction, safeMutation } from '@/lib/supabase'
 import {
-  Users, Plus, Search, Download,
-  Edit2, Eye, X, Loader2, Phone, Mail,
-  CreditCard, MapPin, Calendar, Shield
+  Users, Plus, Search, Download, Edit2, Eye, X, Loader2, Phone, Mail,
+  CreditCard, MapPin, Calendar, Shield, Briefcase, ShieldCheck, Lock, Settings,
+  LayoutDashboard, Vote, ClipboardList, Map, FileText
 } from 'lucide-react'
 
 type Militante = {
@@ -15,7 +15,7 @@ type Militante = {
   ci: string
   telefono: string
   email: string
-  genero: string
+  profesion: string
   estado: string
   numero_carnet: string
   cargo_interno: string
@@ -27,16 +27,19 @@ type Militante = {
   es_admin: boolean
   recintos: { nombre: string } | null
   mesas: { numero: string } | null
+  geodata_identidad?: { latitud: number, longitud: number, registro_empadronamiento: boolean } | null
+  rol_electoral?: 'titular' | 'suplente'
 }
 
 const ESTADOS = ['activo', 'inactivo', 'suspendido', 'candidato']
 const EMPTY_FORM = {
   nombre: '', apellido_paterno: '', apellido_materno: '',
-  ci: '', telefono: '', email: '', genero: 'M',
+  ci: '', telefono: '', email: '', profesion: '',
   cargo_interno: '', direccion: '', estado: 'activo',
   recinto_id: null as number | null,
   mesa_id: null as number | null,
   es_admin: false,
+  rol_electoral: 'titular' as 'titular' | 'suplente',
 }
 
 // El CACHE ahora es global en lib/supabase.ts
@@ -60,34 +63,33 @@ export default function MilitantesPage() {
   const [mesas, setMesas] = useState<any[]>([])
   const [loadingMesas, setLoadingMesas] = useState(false)
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null)
+  
+  // Gestión de Permisos
+  const [showPermisosModal, setShowPermisosModal] = useState(false)
+  const [permisosUser, setPermisosUser] = useState<any>(null)
+  const [savingPermisos, setSavingPermisos] = useState(false)
+  const [userPermisos, setUserPermisos] = useState<any>({})
 
   const fetchMilitantes = useCallback(async () => {
     // Si ya tenemos datos en caché, no bloqueamos la interfaz con un loader
     if (!appCache.militantes) setLoading(true)
 
-    // Obtener el rol del usuario actual (Solo una vez)
+    // Obtener el rol del usuario actual desde el cache global
     if (!currentUserRole) {
-      try {
-        const { data: userData, error: authError } = await supabase.auth.getUser()
-        if (authError || !userData?.user) {
-          console.error('Auth error in MilitantesPage:', authError)
-          // No hacemos redirect aquí, el layout principal se encarga
-          return
-        }
-        
-        const { data: profile, error: profileError } = await supabase
-          .from('usuarios')
-          .select('roles(nombre)')
-          .eq('id', userData.user.id)
-          .single()
-
-        if (profileError) {
-          console.error('Profile fetch error:', profileError)
-        } else if (profile) {
-          setCurrentUserRole((profile as any).roles?.nombre)
-        }
-      } catch (err) {
-        console.error('Unexpected auth error in MilitantesPage:', err)
+      if (appCache.userProfile) {
+        setCurrentUserRole(appCache.userProfile.roles?.nombre || 'Administrador')
+      } else {
+        // Fallback si no está en cache aún
+        supabase.auth.getUser().then(async ({ data: userData }: any) => {
+          if (userData?.user) {
+            const { data: profile } = await supabase
+              .from('usuarios')
+              .select('roles(nombre)')
+              .eq('id', userData.user.id)
+              .single()
+            if (profile) setCurrentUserRole((profile as any).roles?.nombre)
+          }
+        })
       }
     }
 
@@ -185,13 +187,14 @@ export default function MilitantesPage() {
       ci: m.ci || '',
       telefono: m.telefono || '',
       email: m.email || '',
-      genero: m.genero || 'M',
+      profesion: m.profesion || '',
       cargo_interno: m.cargo_interno || '',
       direccion: m.direccion || '',
       estado: m.estado || 'activo',
       recinto_id: m.recinto_id,
       mesa_id: m.mesa_id,
       es_admin: m.es_admin || false,
+      rol_electoral: (m.rol_electoral as any) || 'titular',
     })
     setRecintoSearch(m.recintos?.nombre || '')
     setErrorMsg('')
@@ -203,13 +206,15 @@ export default function MilitantesPage() {
     setSaving(true)
     setErrorMsg('')
     if (editMode && selected) {
-      // Usamos safeMutation para reintentos en caso de micro-cortes de red
+      // Destructuramos para enviar solo lo que la DB espera
+      const { es_admin, ...dbForm } = form
+      
       const { error } = await safeMutation(() => 
-        supabase.from('militantes').update(form).eq('id', selected.id)
+        supabase.from('militantes').update(dbForm).eq('id', selected.id)
       )
       
       if (error) { 
-        setErrorMsg(`Error de red: ${error.message}. Reintenta si persiste.`) 
+        setErrorMsg(error.message || 'Error al actualizar el registro.'); 
       }
       else {
         // Log de auditoría para la edición
@@ -226,12 +231,14 @@ export default function MilitantesPage() {
         setTimeout(() => setSuccessMsg(''), 3000)
       }
     } else {
+      const { es_admin, ...dbForm } = form
+      
       const { data, error } = await safeMutation(() => 
-        supabase.from('militantes').insert([form]).select().single()
+        supabase.from('militantes').insert([dbForm]).select().single()
       )
 
       if (error) { 
-        setErrorMsg(`Error al registrar: ${error.message}. Reintenta si persiste.`) 
+        setErrorMsg(error.message || 'Error al registrar el militante.'); 
       }
       else {
         // Log de auditoría para la creación
@@ -252,6 +259,51 @@ export default function MilitantesPage() {
     setSaving(false)
   }
 
+  const openPermisos = async (m: Militante) => {
+    setSelected(m)
+    setSavingPermisos(true)
+    setErrorMsg('')
+    
+    // Buscar el usuario vinculado por CI
+    const { data: userData, error } = await supabase
+      .from('usuarios')
+      .select('id, permisos, roles(nombre)')
+      .eq('ci', m.ci)
+      .single()
+
+    if (error || !userData) {
+      setErrorMsg('No se encontró una cuenta de administrador vinculada a este militante.')
+      setSavingPermisos(false)
+      return
+    }
+
+    setPermisosUser(userData)
+    setUserPermisos(userData.permisos || {
+      dashboard: true, militantes: true, control: true, recintos: true,
+      delegados: true, mapa: true, reportes: true, auditoria: true
+    })
+    setShowPermisosModal(true)
+    setSavingPermisos(false)
+  }
+
+  const handleSavePermisos = async () => {
+    if (!permisosUser) return
+    setSavingPermisos(true)
+    const { error } = await supabase
+      .from('usuarios')
+      .update({ permisos: userPermisos })
+      .eq('id', permisosUser.id)
+
+    if (error) {
+      setErrorMsg('Error al guardar los permisos: ' + error.message)
+    } else {
+      setSuccessMsg('Permisos actualizados correctamente')
+      setShowPermisosModal(false)
+      setTimeout(() => setSuccessMsg(''), 3000)
+    }
+    setSavingPermisos(false)
+  }
+
   const estadoBadge = (e: string) => {
     const map: Record<string, string> = {
       activo: 'badge-green', inactivo: 'badge-gray',
@@ -260,6 +312,7 @@ export default function MilitantesPage() {
     return `badge ${map[e] ?? 'badge-gray'}`
   }
 
+  // Función ya no necesaria pero se mantiene por compatibilidad si hay refs
   const generoLabel = (g: string) => ({ M: 'Masculino', F: 'Femenino', O: 'Otro' }[g] ?? '—')
 
   return (
@@ -365,6 +418,9 @@ export default function MilitantesPage() {
                       <div style={{ fontSize: 11, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                         <MapPin size={10} />
                         {m.mesas?.numero ? `Mesa ${m.mesas.numero}` : 'Sin mesa'}
+                        <span style={{ marginLeft: 4, opacity: 0.7 }}>
+                          ({m.rol_electoral?.charAt(0).toUpperCase()}{m.rol_electoral?.slice(1)})
+                        </span>
                       </div>
                     </td>
                     <td><span className={estadoBadge(m.estado)}>{m.estado}</span></td>
@@ -389,6 +445,16 @@ export default function MilitantesPage() {
                         >
                           <Edit2 size={14} />
                         </button>
+                        {currentUserRole === 'superadmin' && m.es_admin && (
+                          <button
+                            className="btn btn-outline"
+                            style={{ padding: '6px 10px', color: 'var(--gold)', borderColor: 'rgba(245,197,24,0.3)' }}
+                            title="Gestionar Permisos"
+                            onClick={() => openPermisos(m)}
+                          >
+                            <ShieldCheck size={14} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -434,17 +500,19 @@ export default function MilitantesPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               {[
                 { icon: CreditCard, label: 'C.I.', value: selected.ci },
-                { icon: Shield, label: 'Género', value: generoLabel(selected.genero) },
+                { icon: Briefcase, label: 'Profesión', value: selected.profesion || '—' },
                 { icon: Phone, label: 'Teléfono', value: selected.telefono || '—' },
                 { icon: Mail, label: 'Correo', value: selected.email || '—' },
                 {
-                  icon: Shield, label: 'Cargo Interno', value: (() => {
-                    try {
-                      const p = JSON.parse(selected.cargo_interno);
-                      return p && p.registro_empadronamiento ? `GPS Lat: ${p.latitud.toFixed(4)}, Lon: ${p.longitud.toFixed(4)}` : selected.cargo_interno;
-                    } catch (e) { return selected.cargo_interno || '—' }
+                  icon: Shield, label: 'Geolocalización Biométrica', value: (() => {
+                    const g = selected.geodata_identidad;
+                    if (g && g.latitud && g.longitud) {
+                      return `GPS: ${g.latitud.toFixed(5)}, ${g.longitud.toFixed(5)}`;
+                    }
+                    return 'No capturada';
                   })()
                 },
+                { icon: Shield, label: 'Cargo Interno', value: selected.cargo_interno || '—' },
                 { icon: Calendar, label: 'Fecha Afiliación', value: selected.fecha_afiliacion ? new Date(selected.fecha_afiliacion).toLocaleDateString('es-BO') : '—' },
                 { icon: MapPin, label: 'Dirección', value: selected.direccion || '—' },
                 { icon: Calendar, label: 'Registrado', value: new Date(selected.created_at).toLocaleDateString('es-BO') },
@@ -516,12 +584,8 @@ export default function MilitantesPage() {
                   <input className="input" value={form.telefono} onChange={e => setForm({ ...form, telefono: e.target.value })} placeholder="Ej: 70000000" />
                 </div>
                 <div className="form-group">
-                  <label className="label">Género</label>
-                  <select className="input" value={form.genero} onChange={e => setForm({ ...form, genero: e.target.value })}>
-                    <option value="M">Masculino</option>
-                    <option value="F">Femenino</option>
-                    <option value="O">Otro</option>
-                  </select>
+                  <label className="label">Profesión / Ocupación</label>
+                  <input className="input" value={form.profesion} onChange={e => setForm({ ...form, profesion: e.target.value })} placeholder="Ej: Abogado, Estudiante, Ingeniero..." />
                 </div>
                 <div className="form-group">
                   <label className="label">Cargo Interno</label>
@@ -602,6 +666,19 @@ export default function MilitantesPage() {
                     </select>
                   </div>
                 )}
+                {form.mesa_id && (
+                  <div className="form-group fade-in">
+                    <label className="label">Cargo Electoral</label>
+                    <select 
+                      className="input" 
+                      value={form.rol_electoral || 'titular'} 
+                      onChange={e => setForm({ ...form, rol_electoral: e.target.value as any })}
+                    >
+                      <option value="titular">Delegado Titular</option>
+                      <option value="suplente">Delegado Suplente</option>
+                    </select>
+                  </div>
+                )}
                 <div className="form-group">
                   <label className="label">Estado</label>
                   <select className="input" value={form.estado} onChange={e => setForm({ ...form, estado: e.target.value })}>
@@ -641,6 +718,63 @@ export default function MilitantesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* ── MODAL GESTIÓN DE PERMISOS ── */}
+      {showPermisosModal && selected && (
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowPermisosModal(false)}>
+          <div className="modal" style={{ maxWidth: 450 }}>
+            <div className="modal-header">
+              <div>
+                <h2 style={{ fontSize: 18, fontWeight: 700 }}>Accesos del Administrador</h2>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  Configurar visibilidad para {selected.nombre}
+                </p>
+              </div>
+              <button onClick={() => setShowPermisosModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+              {[
+                { key: 'dashboard', label: 'Panel Principal (Dashboard)', icon: LayoutDashboard },
+                { key: 'militantes', label: 'Registro de Militantes', icon: Users },
+                { key: 'control', label: 'Control Electoral', icon: Vote },
+                { key: 'recintos', label: 'Recintos (GPS)', icon: MapPin },
+                { key: 'delegados', label: 'Delegados de Mesa', icon: ClipboardList },
+                { key: 'mapa', label: 'Mapa en Vivo', icon: Map },
+                { key: 'reportes', label: 'Reportes y Análisis', icon: FileText },
+                { key: 'auditoria', label: 'Registro de Auditoría', icon: Lock },
+              ].map(p => (
+                <label key={p.key} style={{ 
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  padding: '10px 14px', background: 'rgba(245,197,24,0.03)', borderRadius: 10,
+                  border: '1px solid rgba(245,197,24,0.1)',
+                  cursor: 'pointer', transition: 'all 0.2s'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <p.icon size={18} color="var(--gold)" />
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{p.label}</span>
+                  </div>
+                  <input 
+                    type="checkbox" 
+                    checked={userPermisos[p.key] !== false} 
+                    onChange={e => setUserPermisos({ ...userPermisos, [p.key]: e.target.checked })}
+                    style={{ width: 18, height: 18, cursor: 'pointer', accentColor: 'var(--gold)' }}
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 12, marginTop: 24, justifyContent: 'flex-end' }}>
+              <button className="btn btn-outline" onClick={() => setShowPermisosModal(false)}>Cancelar</button>
+              <button className="btn btn-gold" onClick={handleSavePermisos} disabled={savingPermisos}>
+                {savingPermisos ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
+                {savingPermisos ? 'Guardando...' : 'Aplicar Cambios'}
+              </button>
+            </div>
           </div>
         </div>
       )}
