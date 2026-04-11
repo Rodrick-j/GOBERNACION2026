@@ -172,7 +172,7 @@ export default function ResultadosActaForm() {
 
             const { data, error } = await supabase
                 .from('resultados_mesa')
-                .upsert([payload], { onConflict: 'mesa_id' })
+                .upsert([payload], { onConflict: 'eleccion_id,mesa_id' })
                 .select('id')
                 .single();
 
@@ -361,6 +361,50 @@ export default function ResultadosActaForm() {
                     </button>
                 )}
             </div>
+
+            {/* CONTADOR DE VOTOS EN TIEMPO REAL */}
+            {step === 'votos' && (mesaData && (!isJefe || mesaManualValid)) && (
+                <div className="animate-in fade-in zoom-in-95 duration-500">
+                    {(() => {
+                        const total = (parseInt(votosJacha) || 0) + (parseInt(votosPatria) || 0) + (parseInt(votosBlancos) || 0) + (parseInt(votosNulos) || 0);
+                        const isOver = total > 260;
+                        const isPerfect = total === 260;
+                        
+                        return (
+                            <div className={`p-4 rounded-3xl border-4 transition-all duration-500 flex items-center justify-between ${
+                                isOver ? 'bg-red-50 border-red-600 shadow-[0_0_20px_rgba(220,38,38,0.2)]' : 
+                                isPerfect ? 'bg-green-50 border-green-600' : 'bg-gray-50 border-gray-200'
+                            }`}>
+                                <div className="flex items-center gap-3">
+                                    <div className={`p-2 rounded-2xl text-white ${isOver ? 'bg-red-600' : isPerfect ? 'bg-green-600' : 'bg-gray-400'}`}>
+                                        <CheckCircle size={20} />
+                                    </div>
+                                    <div>
+                                        <p className={`text-[10px] font-black uppercase tracking-tight ${isOver ? 'text-red-700' : 'text-gray-500'}`}>
+                                            {isOver ? '¡EXCESO DE VOTOS!' : 'TOTAL VOTOS EMITIDOS'}
+                                        </p>
+                                        <p className={`text-2xl font-black leading-none ${isOver ? 'text-red-700' : isPerfect ? 'text-green-700' : 'text-gray-900'}`}>
+                                            {total} <span className="text-sm text-gray-400 font-bold">/ 260</span>
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="text-right">
+                                    <div className="flex gap-1 mb-1">
+                                        {[...Array(10)].map((_, i) => (
+                                            <div key={i} className={`h-1.5 w-3 rounded-full ${
+                                                total >= (i + 1) * 26 ? (isOver ? 'bg-red-600' : 'bg-green-600') : 'bg-gray-200'
+                                            }`} />
+                                        ))}
+                                    </div>
+                                    <p className={`text-[9px] font-black uppercase ${isOver ? 'text-red-600 animate-pulse' : 'text-gray-400'}`}>
+                                        {isOver ? `BORRAR ${total - 260} VOTOS` : isPerfect ? 'MESA COMPLETA' : `FALTAN ${260 - total} PARA EL LÍMITE`}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })()}
+                </div>
+            )}
 
             {step === 'votos' ? (
                 <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-500">

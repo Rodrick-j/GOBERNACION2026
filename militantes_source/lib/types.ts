@@ -18,11 +18,9 @@ export interface Militant {
 export interface RegistrationFormData {
     // Identity
     ci: string;
-    // ciExtension: CIExtension;
+    password: string;
 
-    // Biometrics
-    foto: File | null;
-    fotoURL: string;
+    // Consent and Compliance
     consentimiento: boolean;
 
     // Background GPS Location

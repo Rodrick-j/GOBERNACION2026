@@ -27,7 +27,7 @@ export default function RootLayout({
     return (
         <html lang="es">
             <head>
-                <link rel="icon" href="/favicon.ico" />
+                <link rel="icon" href="/logo-jachajakisa.png" type="image/png" />
                 <script dangerouslySetInnerHTML={{
                     __html: `
                     window.addEventListener('unhandledrejection', (event) => {

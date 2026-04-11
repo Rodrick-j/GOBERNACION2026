@@ -18,11 +18,9 @@ export interface Militant {
 export interface RegistrationFormData {
     // Identity
     ci: string;
-    // ciExtension: CIExtension;
+    password: string;
 
-    // Biometrics
-    foto: File | null;
-    fotoURL: string;
+    // Consent and Compliance
     consentimiento: boolean;
 
     // Background GPS Location
@@ -36,11 +34,15 @@ export interface DelegateSession {
     ci: string;
     nombre: string;
     apellido_paterno: string;
+    apellido_materno?: string;
     mesa_id: number | null;
     recinto_id: number | null;
     cargo_interno: string | null;
     recinto_nombre?: string;
     mesa_numero?: string;
+    municipio?: string;
+    localidad?: string;
+    distrito?: string;
 }
 
 // export const CI_EXTENSIONS: CIExtension[] = ['OR', 'LP', 'CB', 'SC', 'PT', 'TJ', 'BE', 'PA', 'CH'];

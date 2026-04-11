@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import Providers from "./Providers";
+import Script from "next/script";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -32,20 +33,24 @@ export default function RootLayout({
   return (
     <html lang="es" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{
-          __html: `
-            window.addEventListener('unhandledrejection', (event) => {
-              if (event.reason?.message?.includes('MetaMask') || event.reason?.message?.includes('extension')) {
-                event.preventDefault();
-              }
-            });
-            window.onerror = function(message, source, lineno, colno, error) {
-              if (message.includes('MetaMask') || message.includes('extension') || (source && source.includes('extension'))) {
-                return true; 
-              }
-            };
-          `
-        }} />
+        <Script 
+          id="error-suppression"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.addEventListener('unhandledrejection', (event) => {
+                if (event.reason?.message?.includes('MetaMask') || event.reason?.message?.includes('extension')) {
+                  event.preventDefault();
+                }
+              });
+              window.onerror = function(message, source, lineno, colno, error) {
+                if (message.includes('MetaMask') || message.includes('extension') || (source && source.includes('extension'))) {
+                  return true; 
+                }
+              };
+            `
+          }} 
+        />
       </head>
       <body className={inter.className} suppressHydrationWarning>
         <style dangerouslySetInnerHTML={{ __html: `

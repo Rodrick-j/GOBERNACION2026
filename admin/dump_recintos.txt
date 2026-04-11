@@ -1,0 +1,145 @@
+[59] (Cárcel) Centro Penitenciario
+La Merced | Oruro | Cercado
+[31] (Cárcel) Penal San Pedro | Oruro | Cercado
+[69] CEA Boliviano Alemán | Oruro | Cercado
+[48] CEMEI | Oruro | Cercado
+[104] Centro Educativo Alcira Cardona | Oruro | Cercado
+[88] Centro Educativo Luis Espinal | Oruro | Cercado
+[3] Col. Aniceto Arce | Oruro | Cercado
+[11] Col. Donato Vasquez | Oruro | Cercado
+[10] Col. Ignacio Leon | Oruro | Cercado
+[13] Col. Jorge Oblitas | Oruro | Cercado
+[81] Col. Marcos Beltran Avila | Oruro | Cercado
+[6] Col. Mixto San Jose | Oruro | Cercado
+[7] Col. Nal. Antonio Jose De Sainz | Oruro | Cercado
+[17] Col. Nal. Juan Misael Saracho | Oruro | Cercado
+[79] Col. Nal. Mixto Bolivia | Oruro | Cercado
+[54] Col. Nal. Mixto Carmen Guzman de Mier | Oruro | Cercado
+[9] Col. Nal. Simon Bolivar | Oruro | Cercado
+[106] Col. Nal.Mixto Mejillones (V. Challacollo) | Oruro | Cercado
+[14] Col. Particular Anglo
+Americano | Oruro | Cercado
+[19] Col. Particular Bolivia Japon | Oruro | Cercado
+[107] Col. Particular La Salle | Oruro | Cercado
+[80] Col. Particular Naciones Unidas | Oruro | Cercado
+[8] Col. Particular Reekie | Oruro | Cercado
+[2] Colegio Jesus Maria Fe y
+Alegria | Oruro | Cercado
+[403] ELECCIONES SUBNACIONALES 2026 GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[417] ELECCIONES SUBNACIONALES GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[408] ELECCIONES SUBNACIONALES GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[400] ELECCIONES SUBNACIONALES GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[404] ELECCIONES SUBNACIONALES GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[413] ELECCIONES SUBNACIONALES GOBERNACIÓN ORURO 2DA VUELTA | Oruro | Cercado
+[28] Esc. Franz Tamayo (Los Pinos) | Oruro | Cercado
+[27] Esc. Jacinto Rodriguez (La
+Aurora) | Oruro | Cercado
+[100] Esc. Juan Pablo | Oruro | Cercado
+[52] Esc. Mixta Ferroviaria | Oruro | Cercado
+[16] Fac. De Derecho | Oruro | Cercado
+[110] Facultad de Agronomia | Oruro | Cercado
+[35] Facultad de Medicina | Oruro | Cercado
+[47] Facultad Técnica | Oruro | Cercado
+[102] Fundacion Infocal | Oruro | Cercado
+[61] Inicial Carmen Guzman De Mier | Oruro | Cercado
+[44] Inst. De Aprendizaje
+Industrial - I.A.I. | Oruro | Cercado
+[34] Inst. Normal Superior Angel
+Mendoza J. | Oruro | Cercado
+[410] JEFE DE RECINTO | Oruro | Cercado
+[406] JEFE DE RECINTO | Oruro | Cercado
+[415] JEFE DE RECINTO | Oruro | Cercado
+[402] JEFE DE RECINTO | Oruro | Cercado
+[419] JEFE DE RECINTO | Oruro | Cercado
+[108] Kinder Chiripujio | Oruro | Cercado
+[84] Kinder Edith Zamora De Paz | Oruro | Cercado
+[103] Kinder Juancito Pinto | Oruro | Cercado
+[418] N° MESA | Oruro | Cercado
+[405] N° MESA | Oruro | Cercado
+[409] N° MESA | Oruro | Cercado
+[401] N° MESA | Oruro | Cercado
+[414] N° MESA | Oruro | Cercado
+[75] U. E. Abya Yala | Oruro | Cercado
+[20] U. E. Alto Oruro | Oruro | Cercado
+[111] U. E. Carmela Cerruto | Oruro | Cercado
+[18] U. E. Eduardo Avaroa | Oruro | Cercado
+[30] U. E. Ejercito Nacional | Oruro | Cercado
+[36] U. E. Guido Villagomez | Oruro | Cercado
+[109] U. E. Hijos Del Sol II | Oruro | Cercado
+[86] U. E. Jesus de Nazareth | Oruro | Cercado
+[32] U. E. John F. Kennedy | Oruro | Cercado
+[78] U. E. Jose Ignacio De Sanjinez | Oruro | Cercado
+[5] U. E. Jose Maria Sierra
+Galvarro | Oruro | Cercado
+[33] U. E. Juan Velez de Cordoba (Inca Pozo). | Oruro | Cercado
+[60] U. E. Kantuta II (Josermo
+Murillo) | Oruro | Cercado
+[83] U. E. Luis Mario Careaga | Oruro | Cercado
+[4] U. E. Mcal. Andres De Santa Cruz | Oruro | Cercado
+[12] U. E. Mcal. Antonio Jose De Sucre | Oruro | Cercado
+[63] U. E. Misael Pacheco Loma | Oruro | Cercado
+[90] U. E. Movimiento Sin Techo | Oruro | Cercado
+[89] U. E. Oruro Otawa (Secundaria) | Oruro | Cercado
+[29] U. E. Oscar Unzaga De La Vega | Oruro | Cercado
+[38] U. E. Oscar Unzaga De La Vega II | Oruro | Cercado
+[55] U. E. Santa Rosa | Oruro | Cercado
+[53] U. E. Virgen Del Mar II | Oruro | Cercado
+[412] U. Esc. APOYO EDUCATIVO ORURO | Oruro | Cercado
+[82] U. Esc. Benemeritos De La Patria | Oruro | Cercado
+[95] U. Esc. Dios Es Amor | Oruro | Cercado
+[64] U. Esc. El Kasso - El Progreso | Oruro | Cercado
+[49] U. Esc. Francisco Fajardo | Oruro | Cercado
+[105] U. Esc. Hijos Del Sol (Plan 500) | Oruro | Cercado
+[45] U. Esc. Kantuta | Oruro | Cercado
+[15] U. Esc. Luis Llosa - España | Oruro | Cercado
+[50] U. Esc. Melvin Jones | Oruro | Cercado
+[87] U. Esc. Oruro Otawa
+(Primaria) | Oruro | Cercado
+[85] U. Esc. San Ignacio De
+Loyola | Oruro | Cercado
+[92] U. Esc. San Isidro | Oruro | Cercado
+[94] U. Esc. San Juan De Dios | Oruro | Cercado
+[65] U. Esc. Santa Ana I Arenales | Oruro | Cercado
+[51] U. Esc. Sebastian Pagador(Primario) | Oruro | Cercado
+[101] U. Esc. Uru Uru | Oruro | Cercado
+[23] U.E.  Ildefonso Murguia | Oruro | Cercado
+[74] U.E.  Jaime Escalante | Oruro | Cercado
+[77] U.E. 27 de Julio Huanuni | Oruro | Cercado
+[411] U.E. Adolfo Ballivian 1 | Oruro | Cercado
+[70] U.E. Avelino Siñani Magisterio | Oruro | Cercado
+[56] U.E. Bolivia Vinto | Oruro | Cercado
+[43] U.E. Carlos Villegas Quiroga | Oruro | Cercado
+[40] U.E. Cristo el Salvador | Oruro | Cercado
+[58] U.E. El Carmen | Oruro | Cercado
+[76] U.E. Emilio Vasquez | Oruro | Cercado
+[416] U.E. ERNESTO GUEVARA DE LA SERNA | Oruro | Cercado
+[407] U.E. Fidel Alejandro Castro Ruiz | Oruro | Cercado
+[42] U.E. Fidel Alejandro Castro Ruz | Oruro | Cercado
+[98] U.E. Fred Nuñez Gonzales | Oruro | Cercado
+[71] U.E. Gerardina Lafuente Callejas | Oruro | Cercado
+[46] U.E. Huajara | Oruro | Cercado
+[41] U.E. John Fitzgerald Kennedy 2 | Oruro | Cercado
+[97] U.E. Juan Lechin Oquendo 2 | Oruro | Cercado
+[113] U.E. Juan Pablo secundaria | Oruro | Cercado
+[1] U.E. LICEO ANTOFAGASTA | Oruro | Cercado
+[57] U.E. Los Angeles De Nazaria Ignacia | Oruro | Cercado
+[68] U.E. Magdalena Postel II | Oruro | Cercado
+[39] U.E. Marcelo Quiroga Santa Cruz | Oruro | Cercado
+[93] U.E. Maria  De Nazareth | Oruro | Cercado
+[73] U.E. Maria Rosa Quintela | Oruro | Cercado
+[112] U.E. Mejillones II
+(Secundario) | Oruro | Cercado
+[66] U.E. Nal. Mixto Huajara Secundario | Oruro | Cercado
+[91] U.E. Niño Quirquincho Feliz | Oruro | Cercado
+[24] U.E. Nuestra Señora del
+Socavón 1 | Oruro | Cercado
+[25] U.E. Pantaleon Dalence 1 | Oruro | Cercado
+[21] U.E. Particular Arrieta | Oruro | Cercado
+[26] U.E. Rodolfo Soria Galvarro | Oruro | Cercado
+[67] U.E. San Luis | Oruro | Cercado
+[62] U.E. Socamani | Oruro | Cercado
+[37] U.E. Tomas Barron | Oruro | Cercado
+[72] U.E. Uru Uru 2 | Oruro | Cercado
+[96] U.E. Valle Hermoso - Vinto II | Oruro | Cercado
+[99] U.E. Vichuloma | Oruro | Cercado
+[22] U.E. Virgen Del Mar III | Oruro | Cercado

@@ -35,8 +35,8 @@ export const supabase = (() => {
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
-          // Optimization: single tab instance for locks if needed, 
-          // but defaults usually work if initialization is stable.
+          storageKey: 'jacha-jakisa-auth-v1', // Key única para evitar colisiones de Lock
+          flowType: 'pkce'
         }
       }
     );
@@ -52,13 +52,15 @@ export async function logAuditAction(operacion: 'INSERT' | 'UPDATE' | 'DELETE', 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    await supabase.from('auditoria_log').insert({
+    await supabase.from('logs_auditoria').insert({
       usuario_id: user.id,
-      operacion,
+      accion: operacion,
       tabla,
       registro_id: registro_id.toString(),
-      datos_antes: detalles.antes || null,
-      datos_despues: detalles.despues || null,
+      detalles: { 
+        antes: detalles.antes || null, 
+        despues: detalles.despues || null 
+      },
     });
   } catch (err) {
     console.error('No se pudo registrar log de auditoría:', err);
@@ -69,10 +71,10 @@ export async function logAuditAction(operacion: 'INSERT' | 'UPDATE' | 'DELETE', 
  * Wrapper para mutaciones con lógica de reintentos mejorada.
  */
 export async function safeMutation<T = any>(
-  operation: () => Promise<{ data: T | null; error: any }>,
+  operation: () => Promise<{ data: T | null; error: any; status?: number }>,
   retries = 3,
   delay = 1000
-): Promise<{ data: T | null; error: any }> {
+): Promise<{ data: T | null; error: any; status?: number }> {
   let lastError: any = null;
   
   for (let i = 0; i < retries; i++) {
@@ -81,17 +83,15 @@ export async function safeMutation<T = any>(
       if (!result.error) return result;
       
       lastError = result.error;
+      const status = result.status || result.error?.status;
       
       // Determine if it's a retryable network error
-      const status = result.error?.status;
-      
-      // We only retry for 408 (Timeout), 502, 503, 504 or when status is missing entirely (network drop)
-      const isNetworkError = !status || [408, 502, 503, 504].includes(status);
+      const isNetworkError = !status || [408, 502, 503, 504].includes(status) || result.error?.message === 'Failed to fetch';
       
       // If NOT a network error (e.g. 400, 401, 403, 409), DO NOT RETRY
       if (!isNetworkError) {
         console.warn('PostgREST or Client Error (aborting retry):', result.error);
-        break;
+        return { data: null, error: result.error, status };
       }
 
       console.warn(`Intento ${i + 1} fallido (${status || 'red'}). Reintentando en ${delay}ms...`);
@@ -106,12 +106,15 @@ export async function safeMutation<T = any>(
   }
 
   if (lastError) {
-    if (lastError.code === '23505' || lastError.status === 409) {
+    const status = lastError.status;
+    if (lastError.code === '23505' || status === 409) {
       lastError.message = 'Ya existe un registro con estos datos (CI o Mesa ocupada).';
-    } else if (lastError.message === 'Failed to fetch' || !lastError.status) {
+    } else if (status === 400) {
+      lastError.message = `Error de validación (400): ${lastError.message || 'Datos no válidos'}`;
+    } else if (lastError.message === 'Failed to fetch' || !status) {
       lastError.message = 'Sin conexión o el servidor no responde.';
     }
   }
 
-  return { data: null, error: lastError };
+  return { data: null, error: lastError, status: lastError?.status };
 }

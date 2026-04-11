@@ -19,9 +19,9 @@ export default function ResultadosPage() {
                         
                         <div className="flex items-center gap-3">
                             <div className="relative">
-                                <div className="w-10 h-10 rounded-full border-2 border-yellow-400 overflow-hidden shadow-lg bg-white">
+                                <div className="relative w-10 h-10 md:w-12 md:h-12 border-2 border-yellow-400 rounded-full overflow-hidden shadow-sm bg-white shrink-0">
                                     <img 
-                                        src="/lider-edgar.jpg" 
+                                        src="/lider-edgar.png" 
                                         alt="Edgar Sanchez" 
                                         className="w-full h-full object-cover scale-110"
                                     />

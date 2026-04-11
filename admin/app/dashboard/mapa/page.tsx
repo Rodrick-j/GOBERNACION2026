@@ -45,8 +45,8 @@ let CACHE_MAPA: RecintoData[] | null = null;
 const getIcon = (tendencia: string) => {
   if (typeof window === 'undefined' || !L) return null;
   const color = 
-    tendencia === 'JACHAJAKISA' ? '#f5c518' : 
-    tendencia === 'PATRIA-ORURO' ? '#e63946' : 
+    tendencia === 'JACHAJAKISA' ? '#dc2626' : 
+    tendencia === 'PATRIA-ORURO' ? '#f97316' : 
     tendencia === 'EMPATE' ? '#3498db' : '#95a5a6';
   
   return L.divIcon({
@@ -69,8 +69,8 @@ const MemoizedMarker = ({ r }: { r: RecintoData }) => {
           <div style={{ fontSize: 10, color: '#666', marginBottom: 6 }}>{r.municipio}</div>
           
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 2, fontSize: 11 }}>
-            <span style={{ color: '#c09a12', fontWeight: 700 }}>JACHA:</span> <strong>{r.total_jachajakisa}</strong>
-            <span style={{ color: '#e63946', fontWeight: 700 }}>PATRIA:</span> <strong>{r.total_patria}</strong>
+            <span style={{ color: '#dc2626', fontWeight: 700 }}>JACHA:</span> <strong>{r.total_jachajakisa}</strong>
+            <span style={{ color: '#f97316', fontWeight: 700 }}>PATRIA:</span> <strong>{r.total_patria}</strong>
           </div>
           
           <div style={{ borderTop: '1px solid #eee', marginTop: 8, paddingTop: 4, fontSize: 10 }}>
@@ -91,10 +91,40 @@ export default function MapaPage() {
   useEffect(() => {
     setMounted(true)
     const fetchData = async () => {
-      const { data: rows } = await supabase.from('resumen_por_recinto').select('*')
+      const { data: rows } = await supabase
+        .from('stats_recintos')
+        .select(`
+            *,
+            recinto:recinto_id (
+              nombre, 
+              lat, 
+              lon,
+              zonas (
+                municipios (
+                  nombre,
+                  provincias (nombre)
+                )
+              )
+            )
+        `)
+      
       if (rows) {
-        setData(rows)
-        CACHE_MAPA = rows
+        const mapped = rows.map((r: any) => ({
+          recinto_id: r.recinto_id,
+          recinto: r.recinto?.nombre || 'S/N',
+          lat: r.recinto?.lat,
+          lon: r.recinto?.lon,
+          municipio: r.recinto?.zonas?.municipios?.nombre || 'S/M',
+          provincia: r.recinto?.zonas?.municipios?.provincias?.nombre || 'S/P',
+          total_mesas: r.total_mesas,
+          mesas_reportadas: r.mesas_reportadas,
+          total_jachajakisa: r.votos_jachajakisa,
+          total_patria: r.votos_patria,
+          total_votos: r.total_votos,
+          tendencia: r.tendencia
+        }));
+        setData(mapped)
+        CACHE_MAPA = mapped
       }
       setLoading(false)
     }
@@ -167,11 +197,11 @@ export default function MapaPage() {
           <div style={{ fontWeight: 700, marginBottom: 6, textTransform: 'uppercase' }}>Referencias</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#f5c518' }} />
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#dc2626' }} />
               <span>JACHAJAKISA ganando</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#e63946' }} />
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#f97316' }} />
               <span>PATRIA-ORURO ganando</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

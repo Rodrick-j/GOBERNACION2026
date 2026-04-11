@@ -1,26 +1,26 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from './ui/Button';
 import Alert from './ui/Alert';
-import CameraCapture from './biometric/CameraCapture';
 import { RegistrationFormData, DelegateSession } from '@/lib/types';
 import { checkDuplicateCI } from '@/lib/duplicate-checker';
 import { supabase } from '@/lib/supabase';
-import { Send, Loader, MapPin, UserCheck, CheckSquare, ClipboardList, Shield } from 'lucide-react';
+import { Send, Loader, MapPin, UserCheck, CheckSquare, ClipboardList, Shield, Eye, EyeOff } from 'lucide-react';
 
 export default function RegistrationStepper() {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [delegate, setDelegate] = useState<DelegateSession | null>(null);
     const [searching, setSearching] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
     const [alert, setAlert] = useState<{ type: 'success' | 'error' | 'warning' | 'info', message: string } | null>(null);
+    const searchRef = useRef<string>('');
 
     const [formData, setFormData] = useState<RegistrationFormData>({
         ci: '',
-        foto: null,
-        fotoURL: '',
+        password: '',
         consentimiento: false,
         latitud: null,
         longitud: null,
@@ -36,6 +36,7 @@ export default function RegistrationStepper() {
 
     // Búsqueda en tiempo real del delegado
     const handleLookupDelegate = async (ciVal: string) => {
+        searchRef.current = ciVal;
         if (ciVal.length < 5) {
             setDelegate(null);
             return;
@@ -46,25 +47,35 @@ export default function RegistrationStepper() {
             const { data } = await supabase
                 .from('militantes')
                 .select(`
-                    id, ci, nombre, apellido_paterno, mesa_id, recinto_id, cargo_interno,
-                    recintos:recinto_id(nombre),
+                    id, ci, nombre, apellido_paterno, apellido_materno, mesa_id, recinto_id, cargo_interno,
+                    recinto:recinto_id(nombre, distrito, zona:zona_id(nombre, municipio:municipio_id(nombre))),
                     mesas:mesa_id(numero)
                 `)
-                .eq('ci', ciVal)
-                .or('mesa_id.not.is.null,cargo_interno.eq.JEFE DE RECINTO')
+                .eq('ci', ciVal.trim())
+                .or('mesa_id.not.is.null,cargo_interno.ilike.%JEFE%')
                 .maybeSingle();
 
+            if (searchRef.current !== ciVal) return;
+
             if (data) {
+                const recinto = (data as any)?.recinto;
+                const zona = recinto?.zona;
+                const muni = zona?.municipio;
+
                 setDelegate({
                     id: data.id,
                     ci: data.ci,
                     nombre: data.nombre,
                     apellido_paterno: data.apellido_paterno,
+                    apellido_materno: (data as any).apellido_materno,
                     mesa_id: data.mesa_id,
                     recinto_id: data.recinto_id,
                     cargo_interno: data.cargo_interno,
-                    recinto_nombre: (data.recintos as any)?.nombre || 'Desconocido',
-                    mesa_numero: (data.mesas as any)?.numero || 'N/A'
+                    recinto_nombre: recinto?.nombre || 'Desconocido',
+                    mesa_numero: (data.mesas as any)?.numero || 'N/A',
+                    municipio: muni?.nombre || '',
+                    localidad: zona?.nombre || '',
+                    distrito: recinto?.distrito || ''
                 });
                 if (errors.ci) setErrors(prev => ({ ...prev, ci: '' }));
             } else {
@@ -77,10 +88,10 @@ export default function RegistrationStepper() {
         }
     };
 
-    const handlePhotoCapture = (file: File, dataURL: string) => {
-        setFormData(prev => ({ ...prev, foto: file, fotoURL: dataURL }));
-        if (errors.foto) {
-            setErrors(prev => ({ ...prev, foto: '' }));
+    const handlePasswordChange = (val: string) => {
+        setFormData(prev => ({ ...prev, password: val }));
+        if (errors.password) {
+            setErrors(prev => ({ ...prev, password: '' }));
         }
     };
 
@@ -93,12 +104,14 @@ export default function RegistrationStepper() {
             newErrors.ci = 'La cédula debe tener al menos 6 dígitos';
         }
 
-        if (!formData.fotoURL) {
-            newErrors.foto = 'Debe capturar una fotografía';
+        if (!formData.password) {
+            newErrors.password = 'La contraseña global es obligatoria';
+        } else if (formData.password !== 'jacha2026') {
+            newErrors.password = 'Contraseña incorrecta';
         }
 
         if (!formData.consentimiento) {
-            newErrors.consentimiento = 'Debe aceptar los términos para registrar';
+            newErrors.consentimiento = 'Debe confirmar la veracidad de los datos';
         }
 
         setErrors(newErrors);
@@ -119,12 +132,12 @@ export default function RegistrationStepper() {
             const { data: delegateData, error: delegateError } = await supabase
                 .from('militantes')
                 .select(`
-                    id, ci, nombre, apellido_paterno, mesa_id, recinto_id, cargo_interno,
-                    recintos:recinto_id(nombre),
+                    id, ci, nombre, apellido_paterno, apellido_materno, mesa_id, recinto_id, cargo_interno,
+                    recinto:recinto_id(nombre, distrito, zona:zona_id(nombre, municipio:municipio_id(nombre))),
                     mesas:mesa_id(numero)
                 `)
-                .eq('ci', formData.ci)
-                .or('mesa_id.not.is.null,cargo_interno.eq.JEFE DE RECINTO')
+                .eq('ci', formData.ci.trim())
+                .or('mesa_id.not.is.null,cargo_interno.ilike.%JEFE%')
                 .maybeSingle();
 
             if (delegateError) throw delegateError;
@@ -136,53 +149,34 @@ export default function RegistrationStepper() {
             }
 
             // Guardar sesión para la siguiente ventana
+            const recintoData = (delegateData as any)?.recinto;
+            const zonaData = recintoData?.zona;
+            const muniData = zonaData?.municipio;
+
             const session: DelegateSession = {
                 id: delegateData.id,
                 ci: delegateData.ci,
                 nombre: delegateData.nombre,
                 apellido_paterno: delegateData.apellido_paterno,
+                apellido_materno: (delegateData as any).apellido_materno,
                 mesa_id: delegateData.mesa_id,
                 recinto_id: delegateData.recinto_id,
                 cargo_interno: delegateData.cargo_interno,
-                recinto_nombre: (delegateData.recintos as any)?.nombre || 'Desconocido',
-                mesa_numero: (delegateData.mesas as any)?.numero || 'N/A'
+                recinto_nombre: recintoData?.nombre || 'Desconocido',
+                mesa_numero: (delegateData.mesas as any)?.numero || 'N/A',
+                municipio: muniData?.nombre || '',
+                localidad: zonaData?.nombre || '',
+                distrito: recintoData?.distrito || ''
             };
             localStorage.setItem('jach_delegate_session', JSON.stringify(session));
 
             setAlert({ type: 'info', message: 'Identidad validada. Guardando registro...' });
 
-            // 2. Upload Photo
-            let publicPhotoURL = '';
-            if (formData.foto) {
-                const fileExt = formData.foto.name.split('.').pop() || 'jpg';
-                const fileName = `${formData.ci}_${Date.now()}.${fileExt}`;
-                const filePath = `militantes/${fileName}`;
-
-                const { data: uploadData, error: uploadError } = await supabase.storage
-                    .from('gobernacion-docs')
-                    .upload(filePath, formData.foto);
-
-                if (uploadError) throw new Error(`Error subiendo foto: ${uploadError.message}`);
-
-                const { data: { publicUrl } } = supabase.storage
-                    .from('gobernacion-docs')
-                    .getPublicUrl(filePath);
-
-                publicPhotoURL = publicUrl;
-            } else {
-                publicPhotoURL = formData.fotoURL; 
-            }
+            setAlert({ type: 'info', message: 'Identidad validada. Guardando acceso...' });
 
             // 3. Preparar datos (En este caso, actualizamos el registro del propio delegado con su foto)
-            const payload = {
-                foto_url: publicPhotoURL,
-                estado: 'activo',
-                cargo_interno: JSON.stringify({
-                    latitud: lat,
-                    longitud: lon,
-                    registro_empadronamiento: true,
-                    check_in_time: new Date().toISOString()
-                })
+            const payload: any = {
+                estado: 'activo'
             };
 
             // 4. Actualizar registro del delegado
@@ -194,8 +188,8 @@ export default function RegistrationStepper() {
             if (updateError) throw updateError;
 
             setAlert({ 
-                type: 'success', 
-                message: `¡Bienvenido ${delegateData.nombre}! Acceso habilitado para Mesa ${session.mesa_numero}.` 
+                type: 'success',
+                message: `¡Bienvenido ${delegateData.nombre}! Acceso habilitado ${session.cargo_interno?.toUpperCase().includes('JEFE') ? 'como JEFE DE RECINTO' : 'para Mesa ' + session.mesa_numero}.` 
             });
             
             setTimeout(() => {
@@ -222,18 +216,27 @@ export default function RegistrationStepper() {
                         </div>
                         <div>
                             <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest leading-none mb-1">Delegado Activo</p>
-                            <h4 className="text-xs font-black text-gray-900 uppercase">{delegate.nombre} {delegate.apellido_paterno}</h4>
+                            <h4 className="text-xs font-black text-gray-900 uppercase">{delegate.nombre} {delegate.apellido_paterno} {delegate.apellido_materno}</h4>
                         </div>
                     </div>
                     <div className="flex gap-2">
                         <div className="bg-white px-3 py-1.5 rounded-xl border border-gray-200 flex items-center gap-2 shadow-sm">
                             <MapPin className="w-3 h-3 text-red-700" />
-                            <span className="text-[10px] font-black text-gray-700">{delegate.recinto_nombre}</span>
+                            <span className="text-[10px] font-black text-gray-700">
+                                {delegate.recinto_nombre}
+                                {delegate.municipio === 'Oruro' ? (
+                                    delegate.distrito ? ` — ${delegate.distrito}` : ''
+                                ) : (
+                                    (delegate.municipio || delegate.localidad) ? ` — ${delegate.municipio} — ${delegate.localidad}` : ''
+                                )}
+                            </span>
                         </div>
-                        <div className="bg-white px-3 py-1.5 rounded-xl border border-gray-200 flex items-center gap-2 shadow-sm">
-                            <ClipboardList className="w-3 h-3 text-yellow-600" />
-                            <span className="text-[10px] font-black text-gray-700">Mesa {delegate.mesa_numero}</span>
-                        </div>
+                        {!delegate.cargo_interno?.toUpperCase().includes('JEFE') && (
+                            <div className="bg-white px-3 py-1.5 rounded-xl border border-gray-200 flex items-center gap-2 shadow-sm">
+                                <ClipboardList className="w-3 h-3 text-yellow-600" />
+                                <span className="text-[10px] font-black text-gray-700">Mesa {delegate.mesa_numero}</span>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -281,9 +284,11 @@ export default function RegistrationStepper() {
                             </div>
                         ) : delegate ? (
                             <div className="flex items-center justify-center gap-2 text-[10px] bg-green-50 text-green-700 px-3 py-1 rounded-full border border-green-100 animate-in fade-in slide-in-from-top-1">
-                                <span className="font-extrabold">{delegate.nombre} {delegate.apellido_paterno}</span>
+                                <span className="font-extrabold">{delegate.nombre} {delegate.apellido_paterno} {delegate.apellido_materno}</span>
                                 <span className="w-1 h-1 bg-green-300 rounded-full"></span>
-                                <span className="font-bold opacity-80">MESA {delegate.mesa_numero}</span>
+                                <span className="font-bold opacity-80">
+                                    {delegate.cargo_interno?.toUpperCase().includes('JEFE') ? 'JEFE DE RECINTO' : `MESA ${delegate.mesa_numero}`}
+                                </span>
                             </div>
                         ) : formData.ci.length >= 5 ? (
                             <p className="text-[9px] text-red-500 font-bold uppercase text-center">Sin acceso delegado</p>
@@ -294,18 +299,30 @@ export default function RegistrationStepper() {
                 </div>
             </div>
 
-            {/* 2. Captura Fotográfica Premium */}
-            <div className="space-y-2 pt-3 border-t-2 border-red-50">
+            {/* 2. Contraseña Global */}
+            <div className="space-y-3 pt-3 border-t-2 border-red-50">
                 <div className="flex items-center gap-2">
                     <div className="w-6 h-6 rounded-full bg-red-700 text-white flex items-center justify-center font-black text-xs shadow-md">2</div>
-                    <label className="text-[12px] font-black text-gray-700 uppercase tracking-tight leading-none">Fotografía del Militante</label>
+                    <label className="text-[12px] font-black text-gray-700 uppercase tracking-tight leading-none">Contraseña de Acceso Global</label>
                 </div>
-                <div className="p-3 bg-gray-50 rounded-[2rem] border-2 border-dashed border-gray-200 hover:border-red-200 transition-colors">
-                    <CameraCapture
-                        onPhotoCapture={handlePhotoCapture}
-                        existingPhoto={formData.fotoURL}
+                <div className="w-full relative">
+                    <input
+                        type={showPassword ? "text" : "password"}
+                        value={formData.password}
+                        autoComplete="new-password"
+                        name="jacha_access_password"
+                        onChange={(e) => handlePasswordChange(e.target.value)}
+                        className={`w-full p-4 pr-12 border-2 rounded-[1.5rem] bg-gray-50 focus:ring-4 focus:ring-red-700/10 focus:border-red-700 outline-none text-xl tracking-[0.1em] font-black text-center transition-all ${errors.password ? 'border-red-500 bg-red-50' : 'border-gray-100 shadow-inner'}`}
+                        placeholder="••••••••"
                     />
-                    {errors.foto && <p className="text-red-500 text-[10px] mt-1 font-black text-center uppercase tracking-tighter">{errors.foto}</p>}
+                    <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-red-700 transition-colors"
+                    >
+                        {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    </button>
+                    {errors.password && <p className="text-red-500 text-[10px] mt-1 text-center font-bold uppercase">{errors.password}</p>}
                 </div>
             </div>
 
@@ -345,7 +362,7 @@ export default function RegistrationStepper() {
                     {submitting ? (
                         <>
                             <Loader className="w-6 h-6 animate-spin" />
-                            GURADANDO...
+                            GUARDANDO...
                         </>
                     ) : (
                         <>

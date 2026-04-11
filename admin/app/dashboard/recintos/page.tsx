@@ -37,6 +37,7 @@ export default function RecintosPage() {
   const [search, setSearch] = useState('')
   const [filterProvincia, setFilterProvincia] = useState('')
   const [filterMunicipio, setFilterMunicipio] = useState('')
+  const [filterDistrito, setFilterDistrito] = useState('')
   const [provincias, setProvincias] = useState<string[]>([])
   const [municipios, setMunicipios] = useState<string[]>([])
   const [selected, setSelected] = useState<Recinto | null>(null)
@@ -51,7 +52,8 @@ export default function RecintosPage() {
   
   const [form, setForm] = useState({
     lat: '',
-    lon: ''
+    lon: '',
+    distrito: ''
   })
 
   const fetchRecintos = useCallback(async () => {
@@ -129,7 +131,8 @@ export default function RecintosPage() {
     setSelected(r)
     setForm({
       lat: r.lat?.toString() ?? '',
-      lon: r.lon?.toString() ?? ''
+      lon: r.lon?.toString() ?? '',
+      distrito: r.distrito ?? ''
     })
     setEditMode(true)
   }
@@ -143,7 +146,8 @@ export default function RecintosPage() {
       .from('recintos')
       .update({
         lat: form.lat ? parseFloat(form.lat) : null,
-        lon: form.lon ? parseFloat(form.lon) : null
+        lon: form.lon ? parseFloat(form.lon) : null,
+        distrito: form.distrito || null
       })
       .eq('id', selected.id)
 
@@ -159,9 +163,17 @@ export default function RecintosPage() {
   }
 
   const filtered = recintos.filter(r => {
-    if (search && !r.nombre.toLowerCase().includes(search.toLowerCase()) && !r.municipio.toLowerCase().includes(search.toLowerCase())) return false
+    if (search) {
+      const s = search.toLowerCase()
+      if (
+        !r.nombre.toLowerCase().includes(s) && 
+        !r.municipio.toLowerCase().includes(s) &&
+        !r.distrito?.toLowerCase().includes(s)
+      ) return false
+    }
     if (filterProvincia && r.provincia !== filterProvincia) return false
     if (filterMunicipio && r.municipio !== filterMunicipio) return false
+    if (filterDistrito && r.distrito !== filterDistrito) return false
     if (filterOnlyReported && r.mesas_reportadas === 0) return false
     return true
   })
@@ -247,7 +259,9 @@ export default function RecintosPage() {
                       >
                         <td className="py-4 px-6">
                           <div className="font-extrabold text-sm text-slate-900 leading-tight mb-0.5">{r.nombre}</div>
-                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">{r.provincia} · {r.municipio}</div>
+                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">
+                            {r.provincia} · {r.municipio}
+                          </div>
                         </td>
                         <td className="hidden sm:table-cell py-4 px-6">
                           <div className="text-xs font-bold text-slate-600">{r.direccion || 'N/R'}</div>
@@ -306,17 +320,32 @@ export default function RecintosPage() {
                 {provincias.map(p => <option key={p} value={p}>{p}</option>)}
               </select>
 
-              <select className="input flex-1 min-w-[120px] text-xs font-bold h-9 py-0" value={filterMunicipio} onChange={e => setFilterMunicipio(e.target.value)}>
+              <select className="input flex-1 min-w-[120px] text-xs font-bold h-9 py-0" value={filterMunicipio} onChange={e => { setFilterMunicipio(e.target.value); setFilterDistrito(''); }}>
                 <option value="">MUNICIPIO</option>
                 {municipios
                   .filter(m => !filterProvincia || recintos.find(r => r.municipio === m)?.provincia === filterProvincia)
                   .map(m => <option key={m} value={m}>{m}</option>)}
               </select>
 
-              {(filterProvincia || filterMunicipio || search || filterOnlyReported) && (
+              {filterMunicipio === 'Oruro' && (
+                <select 
+                  className="input flex-1 min-w-[120px] text-xs font-black text-blue-600 h-9 py-0 bg-blue-50/50 border-blue-200" 
+                  value={filterDistrito} 
+                  onChange={e => setFilterDistrito(e.target.value)}
+                >
+                  <option value="">DISTRITO (TOL)</option>
+                  <option value="DISTRITO 1">D1</option>
+                  <option value="DISTRITO 2">D2</option>
+                  <option value="DISTRITO 3">D3</option>
+                  <option value="DISTRITO 4">D4</option>
+                  <option value="DISTRITO 5">D5</option>
+                </select>
+              )}
+
+              {(filterProvincia || filterMunicipio || filterDistrito || search || filterOnlyReported) && (
                 <button 
                   className="btn btn-red p-2 min-w-0" 
-                  onClick={() => { setSearch(''); setFilterProvincia(''); setFilterMunicipio(''); setFilterOnlyReported(false); }}
+                  onClick={() => { setSearch(''); setFilterProvincia(''); setFilterMunicipio(''); setFilterDistrito(''); setFilterOnlyReported(false); }}
                   title="Limpiar filtros"
                 >
                   <X size={16} />
@@ -466,7 +495,7 @@ export default function RecintosPage() {
           <div className="modal max-w-lg rounded-[2rem] p-6 sm:p-8">
             <div className="modal-header items-start mb-6">
               <div>
-                <h2 className="text-xl font-black uppercase tracking-tight leading-none mb-1">Coordenadas</h2>
+                <h2 className="text-xl font-black uppercase tracking-tight leading-none mb-1">Detalle del Recinto</h2>
                 <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest">{selected.nombre}</p>
               </div>
               <button 
@@ -479,6 +508,24 @@ export default function RecintosPage() {
 
             <form onSubmit={handleSave} className="space-y-6">
               <div className="space-y-4">
+                {selected.municipio === 'Oruro' && (
+                  <div className="form-group p-0">
+                    <label className="text-[10px] font-black uppercase text-blue-600 mb-1 block">Distrito Municipal (Opcional)</label>
+                    <select 
+                      className="input py-3 font-bold bg-blue-50/30 border-blue-100 text-blue-800"
+                      value={form.distrito}
+                      onChange={e => setForm({...form, distrito: e.target.value})}
+                    >
+                      <option value="">-- Sin Distrito --</option>
+                      <option value="DISTRITO 1">DISTRITO 1</option>
+                      <option value="DISTRITO 2">DISTRITO 2</option>
+                      <option value="DISTRITO 3">DISTRITO 3</option>
+                      <option value="DISTRITO 4">DISTRITO 4</option>
+                      <option value="DISTRITO 5">DISTRITO 5</option>
+                    </select>
+                  </div>
+                )}
+
                 <div className="form-group p-0">
                   <label className="text-[10px] font-black uppercase text-slate-500 mb-3 block">Haz clic en el mapa para marcar</label>
                   <div className="h-[250px] rounded-2xl overflow-hidden border-4 border-slate-100 shadow-inner">
@@ -528,7 +575,7 @@ export default function RecintosPage() {
                    disabled={saving}
                 >
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                  {saving ? 'Guardando...' : 'Guardar GPS'}
+                  {saving ? 'Guardando...' : 'Guardar Cambios'}
                 </button>
               </div>
             </form>

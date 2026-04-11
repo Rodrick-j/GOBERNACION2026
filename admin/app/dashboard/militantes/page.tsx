@@ -4,7 +4,7 @@ import { appCache, supabase, logAuditAction, safeMutation } from '@/lib/supabase
 import {
   Users, Plus, Search, Download, Edit2, Eye, X, Loader2, Phone, Mail,
   CreditCard, MapPin, Calendar, Shield, Briefcase, ShieldCheck, Lock, Settings,
-  LayoutDashboard, Vote, ClipboardList, Map, FileText, Building2, UserCheck, FileDown
+  LayoutDashboard, Vote, ClipboardList, Map, FileText, Building2, UserCheck, FileDown, Trash2
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
@@ -15,19 +15,18 @@ type Militante = {
   apellido_materno: string
   ci: string
   telefono: string
-  email: string
-  profesion: string
   estado: string
   numero_carnet: string
   cargo_interno: string
   fecha_afiliacion: string
-  direccion: string
   created_at: string
   recinto_id: number | null
   mesa_id: number | null
   es_admin: boolean
   recintos: { 
     nombre: string,
+    id: number,
+    distrito: string | null,
     zonas: {
       municipios: {
         nombre: string,
@@ -43,11 +42,19 @@ type Militante = {
 const ESTADOS = ['activo', 'inactivo', 'suspendido', 'candidato']
 const EMPTY_FORM = {
   nombre: '', apellido_paterno: '', apellido_materno: '',
-  ci: '', telefono: '', email: '', profesion: '',
-  cargo_interno: '', direccion: '', estado: 'activo',
+  ci: '', telefono: '', 
+  cargo_interno: '', estado: 'activo',
   recinto_id: null as number | null,
   mesa_id: null as number | null,
   rol_electoral: 'titular' as 'titular' | 'suplente',
+}
+
+const estadoBadge = (e: string) => {
+  const map: Record<string, string> = {
+    activo: 'badge-green', inactivo: 'badge-gray',
+    suspendido: 'badge-red', candidato: 'badge-yellow'
+  }
+  return `badge ${map[e] ?? 'badge-gray'}`
 }
 
 // El CACHE ahora es global en lib/supabase.ts
@@ -59,6 +66,7 @@ export default function MilitantesPage() {
   const [search, setSearch] = useState('')
   const [filterEstado, setFilterEstado] = useState('')
   const [filterMunicipio, setFilterMunicipio] = useState('')
+  const [filterDistrito, setFilterDistrito] = useState('')
   const [filterRecinto, setFilterRecinto] = useState<number | null>(null)
   const [municipiosList, setMunicipiosList] = useState<string[]>([])
   const [recintosDeMuni, setRecintosDeMuni] = useState<any[]>([])
@@ -77,6 +85,9 @@ export default function MilitantesPage() {
   const [loadingMesas, setLoadingMesas] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null)
+  const [exportingAll, setExportingAll] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [importStats, setImportStats] = useState<{ total: number, success: number, errors: string[] } | null>(null)
 
   // ── Inspección de Recinto ──
   const [inspectRecintoId, setInspectRecintoId] = useState<number | null>(null)
@@ -114,11 +125,12 @@ export default function MilitantesPage() {
 
     let query = supabase
       .from('militantes')
-      .select('*, recintos!inner(nombre, id, zonas(municipios(nombre, provincias(nombre)))), mesas(numero)', { count: 'exact' })
+      .select('*, recintos(nombre, id, distrito, zonas(municipios(nombre, provincias(nombre)))), mesas(numero)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE - 1)
 
-    if (search) query = query.or(`nombre.ilike.%${search}%,apellido_paterno.ilike.%${search}%,ci.ilike.%${search}%,numero_carnet.ilike.%${search}%`)
+    const term = search.trim();
+    if (term) query = query.or(`nombre.ilike.%${term}%,apellido_paterno.ilike.%${term}%,ci.ilike.%${term}%,numero_carnet.ilike.%${term}%`)
     if (filterEstado) query = query.eq('estado', filterEstado)
     
     // Filtros Territoriales
@@ -127,10 +139,16 @@ export default function MilitantesPage() {
     } else if (filterMunicipio) {
       // Si solo hay municipio, usamos el filtro por join!inner
       // Nota: necesitamos que el select incluya la relación para que funcione el filtro recursivo
-      const { data: recintosIds } = await supabase
+      let recQuery = supabase
         .from('recintos')
         .select('id, zonas!inner(municipio_id, municipios!inner(nombre))')
         .eq('zonas.municipios.nombre', filterMunicipio)
+
+      if (filterDistrito) {
+        recQuery = recQuery.eq('distrito', filterDistrito)
+      }
+      
+      const { data: recintosIds } = await recQuery
       
       const ids = (recintosIds || []).map(r => r.id)
       if (ids.length > 0) query = query.in('recinto_id', ids)
@@ -148,14 +166,15 @@ export default function MilitantesPage() {
       }
     }
     setLoading(false)
-  }, [search, filterEstado, filterMunicipio, filterRecinto, currentPage])
+  }, [search, filterEstado, filterMunicipio, filterDistrito, filterRecinto, currentPage])
 
   const fetchRecintos = useCallback(async () => {
     const { data: rows } = await supabase
       .from('recintos')
       .select(`
-        id, nombre,
+        id, nombre, distrito,
         zonas (
+          nombre,
           municipios (
             nombre,
             provincias (nombre)
@@ -168,6 +187,8 @@ export default function MilitantesPage() {
       appCache.recintos = rows.map((r: any) => ({
         id: r.id,
         nombre: r.nombre,
+        distrito: r.distrito || '',
+        localidad: r.zonas?.nombre || '',
         municipio: r.zonas?.municipios?.nombre || '',
         provincia: r.zonas?.municipios?.provincias?.nombre || ''
       }))
@@ -200,9 +221,9 @@ export default function MilitantesPage() {
     const [{ data: recintoData }, { data: mesasData }, { data: jefesData }] = await Promise.all([
       supabase.from('recintos').select('id, nombre, zonas(municipios(nombre, provincias(nombre)))').eq('id', recintoId).single(),
       // Sin .order() para hacer ordenamiento numérico en cliente
-      supabase.from('mesas').select('id, numero, militantes(id, nombre, apellido_paterno, apellido_materno, rol_electoral, cargo_interno, telefono)').eq('recinto_id', recintoId),
+      supabase.from('mesas').select('id, numero, militantes(*, recintos(nombre))').eq('recinto_id', recintoId),
       // Traer TODOS los jefes (puede haber más de uno por recinto)
-      supabase.from('militantes').select('id, nombre, apellido_paterno, apellido_materno, telefono, cargo_interno').eq('recinto_id', recintoId).or('cargo_interno.ilike.%jefe%,cargo_interno.ilike.%Jefe%')
+      supabase.from('militantes').select('*, recintos(nombre)').eq('recinto_id', recintoId).or('cargo_interno.ilike.%jefe%,cargo_interno.ilike.%Jefe%')
     ])
 
     const mesasOrdenadas = (mesasData || []).sort((a: any, b: any) => {
@@ -261,9 +282,25 @@ export default function MilitantesPage() {
     } else {
       setRecintosDeMuni([])
     }
+    setFilterDistrito('')
     setFilterRecinto(null)
     setCurrentPage(1)
   }, [filterMunicipio])
+
+  // Efecto para filtrar recintos cuando cambia el distrito
+  useEffect(() => {
+    if (filterMunicipio && filterDistrito) {
+      const filtered = (appCache.recintos || []).filter((r: any) => 
+        r.municipio === filterMunicipio && r.distrito === filterDistrito
+      )
+      setRecintosDeMuni(filtered)
+    } else if (filterMunicipio) {
+      const filtered = (appCache.recintos || []).filter((r: any) => r.municipio === filterMunicipio)
+      setRecintosDeMuni(filtered)
+    }
+    setFilterRecinto(null)
+    setCurrentPage(1)
+  }, [filterDistrito, filterMunicipio])
 
   const exportRecintoExcel = () => {
     if (!inspectData) return
@@ -292,15 +329,17 @@ export default function MilitantesPage() {
           : 'SIN ASIGNAR'
       })()],
       [],
-      ['Mesa', 'Titular', 'Cel. Titular', 'Suplente', 'Cel. Suplente', 'Estado'],
+      ['Mesa', 'C.I. Titular', 'Titular', 'Cel. Titular', 'C.I. Suplente', 'Suplente', 'Cel. Suplente', 'Estado'],
     ]
 
     // Filas de mesas
     const mesaFilas: any[][] = inspectData.mesas.map((m: any) => [
       m.numero,
-      m.titular ? `${m.titular.nombre} ${m.titular.apellido_paterno}`.trim() : '',
+      m.titular?.ci || '',
+      m.titular ? `${m.titular.nombre} ${m.titular.apellido_paterno} ${m.titular.apellido_materno || ''}`.trim() : '',
       m.titular?.telefono || '',
-      m.suplente ? `${m.suplente.nombre} ${m.suplente.apellido_paterno}`.trim() : '',
+      m.suplente?.ci || '',
+      m.suplente ? `${m.suplente.nombre} ${m.suplente.apellido_paterno} ${m.suplente.apellido_materno || ''}`.trim() : '',
       m.suplente?.telefono || '',
       m.estado === 'llena' ? 'Completa' : m.estado === 'parcial' ? 'Parcial' : 'Vacía',
     ])
@@ -316,7 +355,18 @@ export default function MilitantesPage() {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Recinto')
     const filename = `Recinto_${recintoNombre.replace(/[^a-zA-Z0-9]/g, '_')}_${municipio}.xlsx`
-    XLSX.writeFile(wb, filename)
+    
+    // Generar descarga robusta con Blob
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+    const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    window.URL.revokeObjectURL(url)
+    document.body.removeChild(a)
   }
 
   const closeInspect = () => {
@@ -348,10 +398,7 @@ export default function MilitantesPage() {
       apellido_materno: m.apellido_materno || '',
       ci: m.ci || '',
       telefono: m.telefono || '',
-      email: m.email || '',
-      profesion: m.profesion || '',
-      cargo_interno: m.cargo_interno || '',
-      direccion: m.direccion || '',
+      cargo_interno: (typeof m.cargo_interno === 'object' || String(m.cargo_interno).startsWith('{')) ? '' : (m.cargo_interno || ''),
       estado: m.estado || 'activo',
       recinto_id: m.recinto_id,
       mesa_id: m.mesa_id,
@@ -361,14 +408,340 @@ export default function MilitantesPage() {
     setErrorMsg('')
     setShowModal(true)
   }
+  
+  const openAssign = (mesaId: number | null, rol: 'titular' | 'suplente') => {
+    setSelected(null)
+    setEditMode(false)
+    setForm({
+      ...EMPTY_FORM,
+      recinto_id: inspectRecintoId,
+      mesa_id: mesaId,
+      rol_electoral: rol,
+      cargo_interno: mesaId === null ? 'Jefe de Recinto' : ''
+    })
+    // Pre-llenar el buscador de recinto con el nombre del recinto actual
+    const recintoNombre = inspectData?.recinto?.nombre || ''
+    setRecintoSearch(recintoNombre)
+    setErrorMsg('')
+    setShowModal(true)
+  }
+
+  const handleDelete = async (m: Militante) => {
+    if (!window.confirm(`¿Estás seguro de que deseas ELIMINAR a ${m.nombre} ${m.apellido_paterno}? Esta acción no se puede deshacer.`)) {
+      return
+    }
+
+    setSaving(true)
+    setErrorMsg('')
+
+    try {
+      const { error } = await safeMutation(() => 
+        supabase.from('militantes').delete().eq('id', m.id)
+      )
+
+      if (error) {
+        setErrorMsg(error.message || 'Error al eliminar el registro.')
+      } else {
+        logAuditAction('DELETE', 'militantes', m.id, { antes: m })
+        setSuccessMsg('Militante eliminado correctamente')
+        fetchMilitantes()
+        if (inspectRecintoId) fetchRecintoInspection(inspectRecintoId)
+        setTimeout(() => setSuccessMsg(''), 3000)
+      }
+    } catch (err: any) {
+      setErrorMsg(`Error: ${err.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setImporting(true)
+    setImportStats(null)
+    setErrorMsg('')
+    
+    try {
+      const data = await file.arrayBuffer()
+      const workbook = XLSX.read(data)
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]]
+      const rows: any[] = XLSX.utils.sheet_to_json(worksheet)
+
+      if (rows.length === 0) {
+        throw new Error('El archivo está vacío.')
+      }
+
+      // 1. Obtener todos los recintos si no están en cache
+      if (!appCache.recintos || appCache.recintos.length === 0) {
+        await fetchRecintos()
+      }
+
+      const results = { total: rows.length, success: 0, errors: [] as string[] }
+      const batch: any[] = []
+
+      // 2. Procesar filas (Mapeo flexible)
+      for (const row of rows) {
+        try {
+          // Normalizar llaves del row para búsqueda flexible
+          const normalizedRow: any = {}
+          Object.keys(row).forEach(k => normalizedRow[k.toUpperCase().trim()] = row[k])
+
+          const nombre = normalizedRow['NOMBRE'] || normalizedRow['NOMBRES'] || ''
+          const apPaterno = normalizedRow['APELLIDO PATERNO'] || normalizedRow['PATERNO'] || normalizedRow['APELLIDO'] || ''
+          const apMaterno = normalizedRow['APELLIDO MATERNO'] || normalizedRow['MATERNO'] || ''
+          const ci = String(normalizedRow['CI'] || normalizedRow['CARNET'] || normalizedRow['CEDULA'] || '').trim()
+
+          if (!nombre || !ci) {
+            results.errors.push(`Fila omitida: Falta nombre o CI.`)
+            continue
+          }
+
+          // Resolver Recinto
+          let recintoId = null
+          const recintoNombre = normalizedRow['RECINTO'] || ''
+          if (recintoNombre) {
+            const found = (appCache.recintos || []).find((r: any) => 
+              r.nombre.toUpperCase().includes(String(recintoNombre).toUpperCase().trim())
+            )
+            if (found) recintoId = found.id
+          }
+
+          // Resolver Mesa (Si hay recinto)
+          let mesaId = null
+          const mesaNum = String(normalizedRow['MESA'] || normalizedRow['MESAS'] || '').replace(/[^0-9]/g, '')
+          if (recintoId && mesaNum) {
+            // Fetch rápido de mesas de este recinto si no están
+            const { data: mesasData } = await supabase
+              .from('mesas')
+              .select('id, numero')
+              .eq('recinto_id', recintoId)
+              .eq('numero', mesaNum)
+              .single()
+            if (mesasData) mesaId = mesasData.id
+          }
+
+          const cargo = normalizedRow['CARGO'] || normalizedRow['CARGO INTERNO'] || ''
+          const rol = String(normalizedRow['ROL'] || normalizedRow['TIPO'] || '').toLowerCase().includes('suplente') ? 'suplente' : 'titular'
+
+          batch.push({
+            nombre,
+            apellido_paterno: apPaterno,
+            apellido_materno: apMaterno,
+            ci,
+            telefono: String(normalizedRow['TELEFONO'] || normalizedRow['CELULAR'] || ''),
+            email: normalizedRow['EMAIL'] || normalizedRow['CORREO'] || '',
+            profesion: normalizedRow['PROFESION'] || normalizedRow['OCUPACION'] || '',
+            cargo_interno: cargo,
+            recinto_id: recintoId,
+            mesa_id: mesaId,
+            rol_electoral: rol,
+            estado: 'activo'
+          })
+          results.success++
+        } catch (err: any) {
+          results.errors.push(`Error en fila ${batch.length + 1}: ${err.message}`)
+        }
+      }
+
+      // 3. Insertar en lotes
+      if (batch.length > 0) {
+        const { error } = await supabase.from('militantes').insert(batch)
+        if (error) throw error
+        
+        logAuditAction('IMPORT', 'militantes', 'batch', { count: batch.length })
+        setSuccessMsg(`Importación exitosa: ${results.success} militantes registrados.`)
+        fetchMilitantes()
+      }
+      
+      setImportStats(results)
+    } catch (err: any) {
+      console.error(err)
+      setErrorMsg(`Error al importar: ${err.message}`)
+    } finally {
+      setImporting(false)
+      // Reset input
+      e.target.value = ''
+    }
+  }
+
+  const exportAllMilitantesExcel = async () => {
+    setExportingAll(true)
+    setErrorMsg('')
+    try {
+      // 1. Fetch ALL data with hierarchy
+      const { data, error } = await supabase
+        .from('militantes')
+        .select('*, recintos(nombre, zonas(municipios(nombre, provincias(nombre)))), mesas(numero)')
+        .order('created_at', { ascending: false })
+      
+      if (error) throw error
+      if (!data || data.length === 0) throw new Error('No hay datos para exportar.')
+
+      // 2. Format columns
+      const reportData = data.map(m => ({
+        'CARNET': m.numero_carnet || '—',
+        'NOMBRE': m.nombre || '—',
+        'APELLIDO PATERNO': m.apellido_paterno || '—',
+        'APELLIDO MATERNO': m.apellido_materno || '—',
+        'C.I.': m.ci || '—',
+        'TELÉFONO': m.telefono || '—',
+        'PROVINCIA': (m.recintos as any)?.zonas?.municipios?.provincias?.nombre || '—',
+        'MUNICIPIO': (m.recintos as any)?.zonas?.municipios?.nombre || '—',
+        'RECINTO': (m.recintos as any)?.nombre || '—',
+        'MESA': (m.mesas as any)?.numero || '—',
+        'CARGO INTERNO': m.cargo_interno || '—',
+        'ROL ELECTORAL': m.rol_electoral || 'titular',
+        'ESTADO': m.estado || '—',
+        'FECHA AFILIACIÓN': m.fecha_afiliacion ? new Date(m.fecha_afiliacion).toLocaleDateString('es-BO') : '—',
+        'FECHA REGISTRO': new Date(m.created_at).toLocaleDateString('es-BO')
+      }))
+
+      // 3. Generate Excel
+      const ws = XLSX.utils.json_to_sheet(reportData)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Militantes_Completo')
+      
+      // Anchos de columna
+      ws['!cols'] = [
+        { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 12 }, 
+        { wch: 12 }, { wch: 15 }, { wch: 15 }, { wch: 30 }, { wch: 10 },
+        { wch: 20 }, { wch: 15 }, { wch: 10 }, { wch: 15 }, { wch: 15 }
+      ]
+
+      const dateStr = new Date().toISOString().split('T')[0]
+      const filename = `Padron_Militantes_Completo_${dateStr}.xlsx`
+      
+      // Generar descarga robusta con Blob
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+      const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+      
+      logAuditAction('EXPORT', 'militantes', 'all', { count: data.length })
+      setSuccessMsg('Exportación completada exitosamente.')
+      setTimeout(() => setSuccessMsg(''), 3000)
+    } catch (err: any) {
+      console.error(err)
+      setErrorMsg(`Error al exportar: ${err.message}`)
+    } finally {
+      setExportingAll(false)
+    }
+  }
+
+  const [exportingDistrict, setExportingDistrict] = useState<string | null>(null)
+
+  const exportDistrictExcel = async (distrito: string) => {
+    setExportingDistrict(distrito)
+    try {
+      // 1. Fetch all recintos of this district in Oruro (muni 1)
+      const { data: recintosData, error: recError } = await supabase
+        .from('recintos')
+        .select(`
+          id, nombre, distrito,
+          zonas!inner ( municipios!inner ( nombre ) )
+        `)
+        .eq('zonas.municipios.nombre', 'Oruro')
+        .eq('distrito', distrito)
+        .order('nombre')
+
+      if (recError) throw recError
+      if (!recintosData || recintosData.length === 0) throw new Error(`No hay recintos en el ${distrito}.`)
+
+      const recintoIds = recintosData.map(r => r.id)
+
+      // 2. Fetch all personnel for these recintos
+      const { data: personnel, error: pError } = await supabase
+        .from('militantes')
+        .select('*, recintos(nombre), mesas(numero)')
+        .in('recinto_id', recintoIds)
+        .order('nombre')
+
+      if (pError) throw pError
+
+      const exportData: any[] = []
+
+      recintosData.forEach(rec => {
+        const recintoPersonnel = (personnel || []).filter(p => p.recinto_id === rec.id)
+        
+        // Header del recinto
+        exportData.push({
+          'DISTRITO': distrito,
+          'RECINTO': rec.nombre,
+          'CARGO': 'INFRAESTRUCTURA',
+          'DATOS': `RESUMEN: ${recintoPersonnel.length} personas asignadas`
+        })
+
+        // Lista de personas
+        recintoPersonnel.forEach(p => {
+          exportData.push({
+            'DISTRITO': distrito,
+            'RECINTO': rec.nombre,
+            'N° MESA': p.mesas?.numero || 'JEFE',
+            'CARGO': p.cargo_interno || (p.mesa_id ? `Delegado ${p.rol_electoral || 'titular'}` : 'Jefe de Recinto'),
+            'C.I. CARNET': p.ci || '—',
+            'NOMBRES COMPLETOS': `${p.nombre} ${p.apellido_paterno} ${p.apellido_materno || ''}`.trim(),
+            'CELULAR': p.telefono || '—'
+          })
+        })
+        exportData.push({}) // Espacio
+      })
+
+      const ws = XLSX.utils.json_to_sheet(exportData)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, distrito)
+
+      const wscols = [
+        { wch: 15 }, { wch: 35 }, { wch: 10 }, { wch: 25 }, { wch: 15 }, { wch: 35 }, { wch: 15 }
+      ]
+      ws['!cols'] = wscols
+
+      XLSX.writeFile(wb, `Planilla_Oruro_${distrito.replace(' ', '_')}_2026.xlsx`)
+      setSuccessMsg(`Excel del ${distrito} generado correctamente.`)
+      setTimeout(() => setSuccessMsg(''), 3000)
+    } catch (err: any) {
+      alert(err.message)
+    } finally {
+      setExportingDistrict(null)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
     setErrorMsg('')
+
+    // --- VALIDACIÓN DE MESA OCUPADA ---
+    if (form.mesa_id && form.rol_electoral) {
+      const { data: ocupada } = await supabase
+        .from('militantes')
+        .select('id, nombre, apellido_paterno')
+        .eq('mesa_id', form.mesa_id)
+        .eq('rol_electoral', form.rol_electoral)
+        .neq('id', editMode && selected ? selected.id : '')
+        .maybeSingle();
+
+      if (ocupada) {
+        setErrorMsg(`⚠️ Esta mesa ya cuenta con un ${form.rol_electoral} asignado (${ocupada.nombre} ${ocupada.apellido_paterno}).`);
+        setSaving(false);
+        return;
+      }
+    }
     if (editMode && selected) {
+      // Limpiar objeto para evitar enviar campos inexistentes o nulos innecesarios
+      const cleanedForm = Object.fromEntries(
+        Object.entries(form).filter(([_, v]) => v !== undefined)
+      );
+
       const { error } = await safeMutation(() => 
-        supabase.from('militantes').update(form).eq('id', selected.id)
+        supabase.from('militantes').update(cleanedForm).eq('id', selected.id)
       )
       
       if (error) { 
@@ -379,11 +752,17 @@ export default function MilitantesPage() {
         setSuccessMsg('Militante actualizado correctamente')
         setShowModal(false)
         fetchMilitantes()
+        // SI ESTAMOS EN INSPECCIÓN, RECARGAR TAMBIÉN
+        if (inspectRecintoId) fetchRecintoInspection(inspectRecintoId)
         setTimeout(() => setSuccessMsg(''), 3000)
       }
     } else {
+      const cleanedForm = Object.fromEntries(
+        Object.entries(form).filter(([_, v]) => v !== undefined)
+      );
+
       const { data, error } = await safeMutation(() => 
-        supabase.from('militantes').insert([form]).select().single()
+        supabase.from('militantes').insert([cleanedForm]).select().single()
       )
 
       if (error) { 
@@ -394,6 +773,8 @@ export default function MilitantesPage() {
         setSuccessMsg('Militante registrado correctamente')
         setShowModal(false)
         fetchMilitantes()
+        // SI ESTAMOS EN INSPECCIÓN, RECARGAR TAMBIÉN
+        if (inspectRecintoId) fetchRecintoInspection(inspectRecintoId)
         setTimeout(() => setSuccessMsg(''), 3000)
         setForm({ ...EMPTY_FORM })
       }
@@ -402,13 +783,6 @@ export default function MilitantesPage() {
   }
 
 
-  const estadoBadge = (e: string) => {
-    const map: Record<string, string> = {
-      activo: 'badge-green', inactivo: 'badge-gray',
-      suspendido: 'badge-red', candidato: 'badge-yellow'
-    }
-    return `badge ${map[e] ?? 'badge-gray'}`
-  }
 
   // Función ya no necesaria pero se mantiene por compatibilidad si hay refs
   const generoLabel = (g: string) => ({ M: 'Masculino', F: 'Femenino', O: 'Otro' }[g] ?? '—')
@@ -416,7 +790,7 @@ export default function MilitantesPage() {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>
             <Users size={22} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 8 }} />
@@ -426,9 +800,64 @@ export default function MilitantesPage() {
             {total.toLocaleString()} registros totales en el padrón
           </p>
         </div>
-        <button className="btn btn-gold" onClick={openNew}>
-          <Plus size={17} /> Nuevo Militante
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {/* BOTONES DE DISTRITO */}
+          <div style={{ display: 'flex', gap: 6, background: 'rgba(255,255,255,0.7)', padding: '6px 10px', borderRadius: 16, border: '1px solid var(--border)', boxShadow: '0 4px 12px rgba(0,0,0,0.03)', flexWrap: 'wrap' }}>
+            {[
+              { id: 'DISTRITO 1', label: 'D1', color: '#3B82F6' },
+              { id: 'DISTRITO 2', label: 'D2', color: '#10B981' },
+              { id: 'DISTRITO 3', label: 'D3', color: '#F59E0B' },
+              { id: 'DISTRITO 4', label: 'D4', color: '#EF4444' },
+              { id: 'DISTRITO 5', label: 'D5', color: '#8B5CF6' }
+            ].map((d) => (
+              <button 
+                key={d.id} 
+                className="btn-icon" 
+                style={{ 
+                  width: 38, 
+                  height: 38, 
+                  fontSize: 12, 
+                  fontWeight: 900, 
+                  borderRadius: 10, 
+                  background: exportingDistrict === d.id ? d.color : 'white', 
+                  color: exportingDistrict === d.id ? 'white' : d.color,
+                  border: `2px solid ${d.color}33`,
+                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                  boxShadow: exportingDistrict === d.id ? `0 4px 12px ${d.color}44` : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+                onMouseEnter={(e) => {
+                  if (exportingDistrict !== d.id) {
+                    e.currentTarget.style.background = `${d.color}11`
+                    e.currentTarget.style.transform = 'translateY(-2px)'
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (exportingDistrict !== d.id) {
+                    e.currentTarget.style.background = 'white'
+                    e.currentTarget.style.transform = 'translateY(0)'
+                  }
+                }}
+                onClick={() => exportDistrictExcel(d.id)}
+                title={`Descargar planilla del ${d.id}`}
+                disabled={!!exportingDistrict}
+              >
+                {exportingDistrict === d.id ? <Loader2 size={16} className="animate-spin" /> : d.label}
+              </button>
+            ))}
+          </div>
+
+          <label className={`btn btn-outline ${importing ? 'disabled' : ''}`} style={{ cursor: 'pointer', borderColor: 'var(--blue)', color: 'var(--blue)' }}>
+            {importing ? <Loader2 size={17} className="animate-spin" /> : <FileText size={17} />}
+            {importing ? 'Importando...' : 'Importar Excel'}
+            <input type="file" hidden accept=".xlsx,.xls" onChange={handleImportExcel} disabled={importing} />
+          </label>
+          <button className="btn btn-gold" onClick={openNew}>
+            <Plus size={17} /> Nuevo Militante
+          </button>
+        </div>
       </div>
 
       {successMsg && (
@@ -439,36 +868,49 @@ export default function MilitantesPage() {
 
       {/* Filtros */}
       <div className="card" style={{ marginBottom: 16, padding: '14px 16px' }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <div style={{ flex: 1, position: 'relative' }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 200px', position: 'relative', minWidth: '200px' }}>
             <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
-            <input className="input" style={{ paddingLeft: 38 }} placeholder="Buscar por nombre, CI..." value={search || ''} onChange={e => { setSearch(e.target.value); setCurrentPage(1); }} />
+            <input className="input" style={{ width: '100%', paddingLeft: 38 }} placeholder="Buscar por nombre, CI..." value={search || ''} onChange={e => { setSearch(e.target.value); setCurrentPage(1); }} />
           </div>
 
-          <select className="input" style={{ width: 140 }} value={filterMunicipio || ''} onChange={e => setFilterMunicipio(e.target.value)}>
+          <select className="input" style={{ flex: '1 1 140px', minWidth: '140px' }} value={filterMunicipio || ''} onChange={e => setFilterMunicipio(e.target.value)}>
             <option value="">Municipio...</option>
             {municipiosList.map(m => <option key={m} value={m}>{m}</option>)}
           </select>
 
-          <select className="input" style={{ width: 160 }} value={filterRecinto || ''} onChange={e => setFilterRecinto(e.target.value ? parseInt(e.target.value) : null)} disabled={!filterMunicipio}>
+          {filterMunicipio === 'Oruro' && (
+            <select className="input" style={{ flex: '1 1 110px', minWidth: '110px', color: 'var(--blue)', fontWeight: 800, background: 'rgba(59,130,246,0.05)' }} value={filterDistrito || ''} onChange={e => setFilterDistrito(e.target.value)}>
+              <option value="">Distrito...</option>
+              <option value="DISTRITO 1">D1</option>
+              <option value="DISTRITO 2">D2</option>
+              <option value="DISTRITO 3">D3</option>
+              <option value="DISTRITO 4">D4</option>
+              <option value="DISTRITO 5">D5</option>
+            </select>
+          )}
+
+          <select className="input" style={{ flex: '1 1 160px', minWidth: '160px' }} value={filterRecinto || ''} onChange={e => setFilterRecinto(e.target.value ? parseInt(e.target.value) : null)} disabled={!filterMunicipio}>
             <option value="">{filterMunicipio ? 'Recinto...' : '— Elige Muni —'}</option>
             {recintosDeMuni.map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}
           </select>
 
-          <select className="input" style={{ width: 140 }} value={filterEstado || ''} onChange={e => { setFilterEstado(e.target.value); setCurrentPage(1); }}>
-            <option value="">Estado...</option>
-            {ESTADOS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
-          </select>
 
-          <button className="btn btn-outline" style={{ whiteSpace: 'nowrap' }}>
-            <Download size={15} /> Exportar
+          <button 
+            className={`btn btn-outline ${exportingAll ? 'disabled' : ''}`} 
+            style={{ flex: '1 1 auto', minWidth: 'fit-content', whiteSpace: 'nowrap' }}
+            onClick={exportAllMilitantesExcel}
+            disabled={exportingAll}
+          >
+            {exportingAll ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+            {exportingAll ? 'Generando...' : 'Exportar Todo'}
           </button>
         </div>
 
         {/* Fila 2: Inspección de Recinto */}
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <Building2 size={15} style={{ color: 'var(--gold)', flexShrink: 0 }} />
-          <span style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', fontWeight: 600 }}>Inspeccionar recinto:</span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', fontWeight: 600 }}>Cargar mesas:</span>
           <div style={{ flex: 1, position: 'relative' }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
             <input
@@ -484,7 +926,9 @@ export default function MilitantesPage() {
               <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 200, maxHeight: 220, overflowY: 'auto', marginTop: 4, background: '#fff', border: '1px solid var(--border)', borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}>
                 {(appCache.recintos || []).filter(r =>
                   r.nombre.toLowerCase().includes(inspectSearch.toLowerCase()) ||
-                  r.municipio.toLowerCase().includes(inspectSearch.toLowerCase())
+                  r.municipio.toLowerCase().includes(inspectSearch.toLowerCase()) ||
+                  r.localidad.toLowerCase().includes(inspectSearch.toLowerCase()) ||
+                  r.distrito.toLowerCase().includes(inspectSearch.toLowerCase())
                 ).slice(0, 12).map(r => (
                   <div
                     key={r.id}
@@ -499,7 +943,9 @@ export default function MilitantesPage() {
                   >
                     <div>
                       <div style={{ fontWeight: 600 }}>{r.nombre}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{r.municipio}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        {r.municipio} {r.municipio === 'Oruro' && r.distrito ? `— ${r.distrito}` : (r.localidad ? `— ${r.localidad}` : '')}
+                      </div>
                     </div>
                     <Building2 size={13} style={{ color: 'var(--text-secondary)', opacity: 0.4 }} />
                   </div>
@@ -534,7 +980,10 @@ export default function MilitantesPage() {
               <div>
                 <div style={{ fontWeight: 800, fontSize: 16 }}>{inspectData?.recinto?.nombre || inspectRecintoName}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {(inspectData?.recinto as any)?.zonas?.municipios?.nombre || ''}{(inspectData?.recinto as any)?.zonas?.municipios?.provincias?.nombre ? ` — ${(inspectData?.recinto as any)?.zonas?.municipios?.provincias?.nombre}` : ''}
+                  {(inspectData?.recinto as any)?.zonas?.municipios?.nombre || ''}
+                  {(inspectData?.recinto as any)?.zonas?.nombre ? ` — ${(inspectData?.recinto as any)?.zonas?.nombre}` : ''}
+                  {(inspectData?.recinto as any)?.distrito ? ` — ${(inspectData?.recinto as any)?.distrito}` : ''}
+                  {(inspectData?.recinto as any)?.zonas?.municipios?.provincias?.nombre ? ` (${(inspectData?.recinto as any)?.zonas?.municipios?.provincias?.nombre})` : ''}
                 </div>
               </div>
             </div>
@@ -567,14 +1016,45 @@ export default function MilitantesPage() {
                       {(inspectData.jefes || []).map((jefe: any, idx: number) => (
                         <div key={jefe.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(46,204,113,0.08)', border: '1px solid rgba(46,204,113,0.2)', borderRadius: 8, padding: '4px 12px' }}>
                           <div className="avatar" style={{ width: 26, height: 26, fontSize: 10 }}>{jefe.nombre?.[0]}{jefe.apellido_paterno?.[0]}</div>
-                          <span style={{ fontWeight: 700, fontSize: 13 }}>{jefe.nombre} {jefe.apellido_paterno} {jefe.apellido_materno}</span>
-                          {jefe.telefono && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>📞 {jefe.telefono}</span>}
+                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <span style={{ fontWeight: 700, fontSize: 13, lineHeight: '1.2' }}>{jefe.nombre} {jefe.apellido_paterno} {jefe.apellido_materno}</span>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1 }}>
+                              <span style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 800, fontFamily: 'monospace' }}> {jefe.ci || 'S/CI'}</span>
+                              {jefe.telefono && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>📞 {jefe.telefono}</span>}
+                            </div>
+                          </div>
                           <span style={{ fontSize: 10, background: 'rgba(46,204,113,0.2)', color: 'var(--green)', padding: '1px 7px', borderRadius: 20, fontWeight: 700 }}>✅</span>
+                          <button 
+                            className="btn-icon" 
+                            style={{ padding: 6, color: 'var(--text-secondary)', marginLeft: 8, background: 'rgba(59,130,246,0.1)', borderRadius: 6 }}
+                            onClick={() => openEdit(jefe)}
+                            title="Editar Jefe de Recinto"
+                          >
+                            <Edit2 size={18} />
+                          </button>
+                          <button 
+                            className="btn-icon" 
+                            style={{ padding: 6, color: 'var(--red)', background: 'rgba(230,57,70,0.1)', borderRadius: 6, marginLeft: 4 }}
+                            onClick={() => handleDelete(jefe)}
+                            title="Eliminar Jefe de Recinto"
+                          >
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <span style={{ marginLeft: 4, fontSize: 13, color: 'var(--red)', fontWeight: 600 }}>⚠️ Sin jefe de recinto asignado</span>
+                   ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ marginLeft: 4, fontSize: 13, color: 'var(--red)', fontWeight: 600 }}>⚠️ Sin jefe de recinto asignado</span>
+                      <button 
+                        className="btn-icon" 
+                        style={{ padding: '4px 8px', color: 'var(--red)', background: 'rgba(230,57,70,0.08)', borderRadius: 6, border: '1px dashed rgba(230,57,70,0.3)', display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700 }}
+                        onClick={() => openAssign(null, 'titular')}
+                        title="Asignar Jefe de Recinto"
+                      >
+                        <Plus size={16} /> ASIGNAR
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -583,34 +1063,110 @@ export default function MilitantesPage() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', tableLayout: 'fixed' }}>
                   <thead>
-                    <tr>
-                      <th style={{ width: 90, textAlign: 'center' }}>Mesa</th>
+                    <tr style={{ height: 44 }}>
+                      <th style={{ width: 70, textAlign: 'center' }}>Mesa</th>
+                      <th style={{ width: 100 }}>C.I.</th>
                       <th>Delegado Titular</th>
+                      <th style={{ width: 100 }}>C.I.</th>
                       <th>Delegado Suplente</th>
-                      <th style={{ width: 120, textAlign: 'center' }}>Estado</th>
+                      <th style={{ width: 110, textAlign: 'center' }}>Estado</th>
                     </tr>
                   </thead>
                   <tbody>
                     {inspectData.mesas.length === 0 ? (
                       <tr><td colSpan={4} style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>No hay mesas registradas para este recinto.</td></tr>
                     ) : inspectData.mesas.map(mesa => (
-                      <tr key={mesa.id}>
+                      <tr key={mesa.id} style={{ height: 60 }}>
                         <td style={{ textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', fontSize: 16, color: 'var(--blue)' }}>{mesa.numero}</td>
+                        <td style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: 13, color: 'var(--gold)' }}>
+                          {mesa.titular?.ci || '—'}
+                        </td>
                         <td>
                           {mesa.titular ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                               <div className="avatar" style={{ width: 26, height: 26, fontSize: 10, flexShrink: 0 }}>{mesa.titular.nombre?.[0]}</div>
-                              <div><div style={{ fontWeight: 600, fontSize: 13 }}>{mesa.titular.nombre} {mesa.titular.apellido_paterno}</div><div style={{ fontSize: 10, color: 'var(--gold)', textTransform: 'uppercase' }}>Titular</div>{mesa.titular.telefono && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 1 }}>📞 {mesa.titular.telefono}</div>}</div>
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: 13 }}>{mesa.titular.nombre} {mesa.titular.apellido_paterno} {mesa.titular.apellido_materno}</div>
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                  <div style={{ fontSize: 9, color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>Titular</div>
+                                  {mesa.titular.telefono && <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>📞 {mesa.titular.telefono}</div>}
+                                   <button 
+                                    className="btn-icon" 
+                                    style={{ padding: 6, color: 'var(--text-secondary)', opacity: 0.8, background: 'rgba(59,130,246,0.08)', borderRadius: 4 }}
+                                    onClick={() => openEdit(mesa.titular)}
+                                    title="Editar Titular"
+                                  >
+                                    <Edit2 size={18} />
+                                  </button>
+                                  <button 
+                                    className="btn-icon" 
+                                    style={{ padding: 6, color: 'var(--red)', background: 'rgba(230,57,70,0.06)', borderRadius: 4, marginLeft: 2 }}
+                                    onClick={() => handleDelete(mesa.titular)}
+                                    title="Eliminar Titular"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                          ) : <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>— Sin titular</span>}
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>— Sin titular</span>
+                                 <button 
+                                className="btn-icon" 
+                                style={{ padding: '4px 8px', color: 'var(--gold)', background: 'rgba(212,175,55,0.08)', borderRadius: 4, border: '1px dashed rgba(212,175,55,0.3)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}
+                                onClick={() => openAssign(mesa.id, 'titular')}
+                                title="Asignar Titular"
+                              >
+                                <Edit2 size={16} /> ASIGNAR
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: 13, color: 'var(--text-secondary)' }}>
+                          {mesa.suplente?.ci || '—'}
                         </td>
                         <td>
                           {mesa.suplente ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                               <div className="avatar" style={{ width: 26, height: 26, fontSize: 10, flexShrink: 0, opacity: 0.7 }}>{mesa.suplente.nombre?.[0]}</div>
-                              <div><div style={{ fontWeight: 600, fontSize: 13 }}>{mesa.suplente.nombre} {mesa.suplente.apellido_paterno}</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Suplente</div>{mesa.suplente.telefono && <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 1 }}>📞 {mesa.suplente.telefono}</div>}</div>
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: 13 }}>{mesa.suplente.nombre} {mesa.suplente.apellido_paterno} {mesa.suplente.apellido_materno}</div>
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                  <div style={{ fontSize: 9, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700 }}>Suplente</div>
+                                  {mesa.suplente.telefono && <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>📞 {mesa.suplente.telefono}</div>}
+                                   <button 
+                                    className="btn-icon" 
+                                    style={{ padding: 6, color: 'var(--text-secondary)', opacity: 0.8, background: 'rgba(59,130,246,0.08)', borderRadius: 4 }}
+                                    onClick={() => openEdit(mesa.suplente)}
+                                    title="Editar Suplente"
+                                  >
+                                    <Edit2 size={18} />
+                                  </button>
+                                  <button 
+                                    className="btn-icon" 
+                                    style={{ padding: 6, color: 'var(--red)', background: 'rgba(230,57,70,0.06)', borderRadius: 4, marginLeft: 2 }}
+                                    onClick={() => handleDelete(mesa.suplente)}
+                                    title="Eliminar Suplente"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                          ) : <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>— Sin suplente</span>}
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>— Sin suplente</span>
+                                 <button 
+                                className="btn-icon" 
+                                style={{ padding: '4px 8px', color: 'var(--text-secondary)', background: 'rgba(0,0,0,0.04)', borderRadius: 4, border: '1px dashed var(--border)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}
+                                onClick={() => openAssign(mesa.id, 'suplente')}
+                                title="Asignar Suplente"
+                              >
+                                <Edit2 size={16} /> ASIGNAR
+                              </button>
+                            </div>
+                          )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           {mesa.estado === 'llena' && <span style={{ fontSize: 11, background: 'rgba(46,204,113,0.15)', color: 'var(--green)', padding: '3px 10px', borderRadius: 20, fontWeight: 700, display: 'inline-block' }}>🟢 Completa</span>}
@@ -714,8 +1270,13 @@ export default function MilitantesPage() {
                       </div>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {m.recintos?.nombre || 'Sin recinto'}
+                        {m.recintos?.distrito && (
+                          <span style={{ fontSize: 9, background: 'rgba(59,130,246,0.1)', color: 'var(--blue)', padding: '1px 6px', borderRadius: 4, fontWeight: 800 }}>
+                            {m.recintos.distrito.replace('DISTRITO', 'D')}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                         <MapPin size={10} />
@@ -746,6 +1307,14 @@ export default function MilitantesPage() {
                           onClick={() => openEdit(m)}
                         >
                           <Edit2 size={14} />
+                        </button>
+                        <button
+                          className="btn btn-outline"
+                          style={{ padding: '6px 10px', color: 'var(--red)', borderColor: 'rgba(230,57,70,0.2)' }}
+                          title="Eliminar"
+                          onClick={() => handleDelete(m)}
+                        >
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </td>
@@ -823,9 +1392,7 @@ export default function MilitantesPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               {[
                 { icon: CreditCard, label: 'C.I.', value: selected.ci },
-                { icon: Briefcase, label: 'Profesión', value: selected.profesion || '—' },
                 { icon: Phone, label: 'Teléfono', value: selected.telefono || '—' },
-                { icon: Mail, label: 'Correo', value: selected.email || '—' },
                 {
                   icon: Shield, label: 'Geolocalización Biométrica', value: (() => {
                     const g = selected.geodata_identidad;
@@ -837,7 +1404,7 @@ export default function MilitantesPage() {
                 },
                 { icon: Shield, label: 'Cargo Interno', value: selected.cargo_interno || '—' },
                 { icon: Calendar, label: 'Fecha Afiliación', value: selected.fecha_afiliacion ? new Date(selected.fecha_afiliacion).toLocaleDateString('es-BO') : '—' },
-                { icon: MapPin, label: 'Dirección', value: selected.direccion || '—' },
+                { icon: MapPin, label: 'Dirección', value: (selected as any).direccion || '—' },
                 { icon: Calendar, label: 'Registrado', value: new Date(selected.created_at).toLocaleDateString('es-BO') },
               ].map(({ icon: Icon, label, value }) => (
                 <div key={label} style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: '12px 14px' }}>
@@ -906,14 +1473,6 @@ export default function MilitantesPage() {
                   <label className="label">Teléfono</label>
                   <input className="input" value={form.telefono || ''} onChange={e => setForm({ ...form, telefono: e.target.value })} placeholder="Ej: 70000000" />
                 </div>
-                <div className="form-group">
-                  <label className="label">Profesión / Ocupación</label>
-                  <input className="input" value={form.profesion || ''} onChange={e => setForm({ ...form, profesion: e.target.value })} placeholder="Ej: Abogado, Estudiante, Ingeniero..." />
-                </div>
-                <div className="form-group">
-                  <label className="label">Cargo Interno</label>
-                  <input className="input" value={form.cargo_interno || ''} onChange={e => setForm({ ...form, cargo_interno: e.target.value })} placeholder="Ej: Dirigente, Vocal..." />
-                </div>
                 <div className="form-group span-2" style={{ position: 'relative' }}>
                   <label className="label">Recinto Electoral (Buscador) *</label>
                   <div style={{ position: 'relative' }}>
@@ -940,7 +1499,9 @@ export default function MilitantesPage() {
                       {(appCache.recintos || [])
                         .filter(r =>
                           r.nombre.toLowerCase().includes(recintoSearch.toLowerCase()) ||
-                          r.municipio.toLowerCase().includes(recintoSearch.toLowerCase())
+                          r.municipio.toLowerCase().includes(recintoSearch.toLowerCase()) ||
+                          r.localidad.toLowerCase().includes(recintoSearch.toLowerCase()) ||
+                          r.distrito.toLowerCase().includes(recintoSearch.toLowerCase())
                         )
                         .slice(0, 10)
                         .map(r => (
@@ -954,7 +1515,9 @@ export default function MilitantesPage() {
                             }}
                           >
                             <div style={{ fontWeight: 600 }}>{r.nombre}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{r.municipio} - {r.provincia}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                              {r.municipio} {r.municipio === 'Oruro' && r.distrito ? `— ${r.distrito}` : (r.localidad ? `— ${r.localidad}` : '')} — {r.provincia}
+                            </div>
                           </div>
                         ))}
                     </div>

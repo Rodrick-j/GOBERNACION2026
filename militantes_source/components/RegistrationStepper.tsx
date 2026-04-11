@@ -4,23 +4,22 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from './ui/Button';
 import Alert from './ui/Alert';
-import CameraCapture from './biometric/CameraCapture';
 import { RegistrationFormData, DelegateSession } from '@/lib/types';
 import { checkDuplicateCI } from '@/lib/duplicate-checker';
 import { supabase } from '@/lib/supabase';
-import { Send, Loader, MapPin, UserCheck, CheckSquare, ClipboardList, Shield } from 'lucide-react';
+import { Send, Loader, MapPin, UserCheck, CheckSquare, ClipboardList, Shield, Eye, EyeOff } from 'lucide-react';
 
 export default function RegistrationStepper() {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [delegate, setDelegate] = useState<DelegateSession | null>(null);
     const [searching, setSearching] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
     const [alert, setAlert] = useState<{ type: 'success' | 'error' | 'warning' | 'info', message: string } | null>(null);
 
     const [formData, setFormData] = useState<RegistrationFormData>({
         ci: '',
-        foto: null,
-        fotoURL: '',
+        password: '',
         consentimiento: false,
         latitud: null,
         longitud: null,
@@ -77,10 +76,10 @@ export default function RegistrationStepper() {
         }
     };
 
-    const handlePhotoCapture = (file: File, dataURL: string) => {
-        setFormData(prev => ({ ...prev, foto: file, fotoURL: dataURL }));
-        if (errors.foto) {
-            setErrors(prev => ({ ...prev, foto: '' }));
+    const handlePasswordChange = (val: string) => {
+        setFormData(prev => ({ ...prev, password: val }));
+        if (errors.password) {
+            setErrors(prev => ({ ...prev, password: '' }));
         }
     };
 
@@ -93,12 +92,14 @@ export default function RegistrationStepper() {
             newErrors.ci = 'La cédula debe tener al menos 6 dígitos';
         }
 
-        if (!formData.fotoURL) {
-            newErrors.foto = 'Debe capturar una fotografía';
+        if (!formData.password) {
+            newErrors.password = 'La contraseña global es obligatoria';
+        } else if (formData.password !== 'jacha2026') {
+            newErrors.password = 'Contraseña incorrecta';
         }
 
         if (!formData.consentimiento) {
-            newErrors.consentimiento = 'Debe aceptar los términos para registrar';
+            newErrors.consentimiento = 'Debe confirmar la veracidad de los datos';
         }
 
         setErrors(newErrors);
@@ -294,18 +295,30 @@ export default function RegistrationStepper() {
                 </div>
             </div>
 
-            {/* 2. Captura Fotográfica Premium */}
-            <div className="space-y-2 pt-3 border-t-2 border-red-50">
+            {/* 2. Contraseña Global */}
+            <div className="space-y-3 pt-3 border-t-2 border-red-50">
                 <div className="flex items-center gap-2">
                     <div className="w-6 h-6 rounded-full bg-red-700 text-white flex items-center justify-center font-black text-xs shadow-md">2</div>
-                    <label className="text-[12px] font-black text-gray-700 uppercase tracking-tight leading-none">Fotografía del Militante</label>
+                    <label className="text-[12px] font-black text-gray-700 uppercase tracking-tight leading-none">Contraseña de Acceso Global</label>
                 </div>
-                <div className="p-3 bg-gray-50 rounded-[2rem] border-2 border-dashed border-gray-200 hover:border-red-200 transition-colors">
-                    <CameraCapture
-                        onPhotoCapture={handlePhotoCapture}
-                        existingPhoto={formData.fotoURL}
+                <div className="w-full relative">
+                    <input
+                        type={showPassword ? "text" : "password"}
+                        value={formData.password}
+                        autoComplete="new-password"
+                        name="jacha_access_password"
+                        onChange={(e) => handlePasswordChange(e.target.value)}
+                        className={`w-full p-4 pr-12 border-2 rounded-[1.5rem] bg-gray-50 focus:ring-4 focus:ring-red-700/10 focus:border-red-700 outline-none text-xl tracking-[0.1em] font-black text-center transition-all ${errors.password ? 'border-red-500 bg-red-50' : 'border-gray-100 shadow-inner'}`}
+                        placeholder="••••••••"
                     />
-                    {errors.foto && <p className="text-red-500 text-[10px] mt-1 font-black text-center uppercase tracking-tighter">{errors.foto}</p>}
+                    <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-red-700 transition-colors"
+                    >
+                        {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    </button>
+                    {errors.password && <p className="text-red-500 text-[10px] mt-1 text-center font-bold uppercase">{errors.password}</p>}
                 </div>
             </div>
 

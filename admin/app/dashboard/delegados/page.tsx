@@ -42,6 +42,7 @@ export default function DelegadosPage() {
     provincia_id: '',
     municipio_id: '',
     zona_id: '',
+    distrito: '',
     mesas: 1
   })
   const [savingRecinto, setSavingRecinto] = useState(false)
@@ -169,14 +170,14 @@ export default function DelegadosPage() {
   const openNewRecintoModal = () => {
     fetchLocations()
     setShowNewRecintoModal(true)
-    setNewRecintoForm({ nombre: '', provincia_id: '', municipio_id: '', zona_id: '', mesas: 1 })
+    setNewRecintoForm({ nombre: '', provincia_id: '', municipio_id: '', zona_id: '', distrito: '', mesas: 1 })
     setLocationMunicipios([])
     setLocationZonas([])
   }
 
   const handleCreateRecinto = async () => {
-    if (!newRecintoForm.nombre.trim() || !newRecintoForm.zona_id) {
-      alert("Debes ingresar un nombre y seleccionar la zona/distrito.")
+    if (!newRecintoForm.nombre.trim()) {
+      alert("Debes ingresar un nombre para el recinto.")
       return
     }
 
@@ -187,7 +188,8 @@ export default function DelegadosPage() {
         .from('recintos')
         .insert({
           nombre: newRecintoForm.nombre.trim(),
-          zona_id: parseInt(newRecintoForm.zona_id)
+          zona_id: newRecintoForm.zona_id ? parseInt(newRecintoForm.zona_id) : null,
+          distrito: newRecintoForm.distrito || null
         })
         .select()
         .single()
@@ -938,7 +940,25 @@ export default function DelegadosPage() {
                   const mId = e.target.value;
                   setNewRecintoForm({...newRecintoForm, municipio_id: mId, zona_id: ''})
                   const muni = locationMunicipios.find(m => m.id.toString() === mId)
-                  setLocationZonas(muni?.zonas || [])
+                  
+                  // Filtrar por Distritos si es Oruro Capital
+                  if (muni?.nombre === 'Oruro') {
+                    const filteredZonas = (muni?.zonas || []).filter(z => 
+                      z.nombre.toUpperCase().startsWith('DISTRITO')
+                    ).sort((a, b) => a.nombre.localeCompare(b.nombre))
+                    setLocationZonas(filteredZonas)
+                    // Auto-seleccionar la primera zona si existe
+                    if (filteredZonas.length > 0) {
+                      setNewRecintoForm(prev => ({ ...prev, municipio_id: mId, zona_id: filteredZonas[0].id.toString(), distrito: filteredZonas[0].nombre.toUpperCase() }))
+                    }
+                  } else {
+                    const allZonas = muni?.zonas || []
+                    setLocationZonas(allZonas)
+                    // Auto-seleccionar la primera zona si existe
+                    if (allZonas.length > 0) {
+                      setNewRecintoForm(prev => ({ ...prev, municipio_id: mId, zona_id: allZonas[0].id.toString() }))
+                    }
+                  }
                 }}>
                   <option value="">-- Seleccionar Municipio --</option>
                   {locationMunicipios.map(m => (
@@ -947,17 +967,35 @@ export default function DelegadosPage() {
                 </select>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Distrito / Zona *</label>
-                <select className="input" style={{ width: '100%' }} value={newRecintoForm.zona_id} disabled={!newRecintoForm.municipio_id} onChange={(e) => {
-                  setNewRecintoForm({...newRecintoForm, zona_id: e.target.value})
-                }}>
-                  <option value="">-- Seleccionar Distrito --</option>
-                  {locationZonas.map(z => (
-                    <option key={z.id} value={z.id}>{z.nombre}</option>
-                  ))}
-                </select>
-              </div>
+              {/* El campo de Zona Geográfica se ha eliminado de la UI por solicitud del usuario */}
+
+              {newRecintoForm.municipio_id && locationMunicipios.find(m => m.id.toString() === newRecintoForm.municipio_id)?.nombre === 'Oruro' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, marginBottom: 4, color: 'var(--blue)', fontWeight: 800 }}>Distrito Municipal (Opcional)</label>
+                  <select 
+                    className="input" 
+                    style={{ width: '100%', background: 'rgba(59,130,246,0.05)', color: 'var(--blue)', fontWeight: 700 }} 
+                    value={newRecintoForm.distrito} 
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      // Intentar encontrar la zona que coincida con el nombre del distrito para habilitar el botón
+                      const matchingZona = locationZonas.find(z => z.nombre.toUpperCase() === val.toUpperCase());
+                      setNewRecintoForm({
+                        ...newRecintoForm, 
+                        distrito: val,
+                        zona_id: matchingZona ? matchingZona.id.toString() : newRecintoForm.zona_id
+                      })
+                    }}
+                  >
+                    <option value="">-- Sin Distrito --</option>
+                    <option value="DISTRITO 1">DISTRITO 1</option>
+                    <option value="DISTRITO 2">DISTRITO 2</option>
+                    <option value="DISTRITO 3">DISTRITO 3</option>
+                    <option value="DISTRITO 4">DISTRITO 4</option>
+                    <option value="DISTRITO 5">DISTRITO 5</option>
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Nombre del Recinto *</label>
@@ -1008,7 +1046,7 @@ export default function DelegadosPage() {
                 className="btn btn-gold" 
                 style={{ flex: 1, display: 'flex', justifyContent: 'center' }} 
                 onClick={handleCreateRecinto}
-                disabled={savingRecinto || !newRecintoForm.nombre || !newRecintoForm.zona_id}
+                disabled={savingRecinto || !newRecintoForm.nombre || !newRecintoForm.municipio_id}
               >
                 {savingRecinto ? <Loader2 size={16} className="animate-spin" /> : <><Save size={16} /> Crear Recinto</>}
               </button>

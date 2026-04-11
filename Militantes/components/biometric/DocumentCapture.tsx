@@ -73,24 +73,24 @@ export default function DocumentCapture({ onPhotoCapture, existingPhoto, label =
                     </button>
                 ) : (
                     <div className="text-center animate-in fade-in slide-in-from-bottom-4 duration-500">
-                        <div className="relative inline-block">
+                        <div className="relative inline-block w-full max-w-[300px]">
                              <img
                                 src={photo}
                                 alt="Documento capturado"
-                                className="max-w-[180px] w-full aspect-auto mx-auto rounded-xl border-2 border-green-500 shadow-xl mb-3"
+                                className="w-full aspect-auto mx-auto rounded-xl border-2 border-green-500 shadow-xl mb-3"
                             />
-                            <div className="absolute -top-2 -right-2 bg-green-500 text-white p-1 rounded-full shadow-lg">
-                                <Check className="w-4 h-4" />
+                            <div className="absolute -top-3 -right-3 bg-green-500 text-white p-1.5 rounded-full shadow-lg">
+                                <Check className="w-5 h-5" />
                             </div>
                         </div>
                        
-                        <div className="flex gap-4 justify-center">
+                        <div className="flex gap-4 justify-center mt-2">
                             <button
                                 type="button"
                                 onClick={retake}
-                                className="flex items-center gap-1.5 text-yellow-700 hover:text-black font-black text-[10px] uppercase tracking-wider transition-colors"
+                                className="flex items-center gap-2 text-yellow-700 hover:text-black font-black text-xs uppercase tracking-wider transition-colors"
                             >
-                                <RefreshCw className="w-3.5 h-3.5" />
+                                <RefreshCw className="w-4 h-4" />
                                 Cambiar foto
                             </button>
                         </div>

@@ -1,302 +1,494 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { useEffect, useState, useCallback } from 'react'
+import { supabase, safeMutation } from '@/lib/supabase'
 import { 
   Search, MapPin, ChevronRight, Users, 
   Vote, CheckCircle, TrendingUp, Filter,
-  RotateCcw, Activity
+  RotateCcw, Activity, Save, Edit2, Plus, 
+  Trash2, Shield, Loader2, Landmark, PlusCircle,
+  XCircle, AlertCircle, Check, Download
 } from 'lucide-react'
+import * as XLSX from 'xlsx'
+
+type Mesa = {
+  id: number
+  numero: string
+  recinto_id: number
+  delegado?: any
+}
+
+type RecintoDetailed = {
+  id: number
+  nombre: string
+  zona_id: number
+  localidad: string
+  municipio_id: number
+  jefe?: any
+  mesas: Mesa[]
+}
 
 export default function FiltrosTerritorialesPage() {
+  const [provincias, setProvincias] = useState<any[]>([])
   const [municipios, setMunicipios] = useState<any[]>([])
-  const [recintos, setRecintos] = useState<any[]>([])
+  const [selectedProvincia, setSelectedProvincia] = useState<string>('')
   const [selectedMuni, setSelectedMuni] = useState<string>('')
-  const [selectedRecinto, setSelectedRecinto] = useState<string>('')
-  const [localStats, setLocalStats] = useState<any>(null)
-  const [localLoading, setLocalLoading] = useState(true)
-  const [recintosLoading, setRecintosLoading] = useState(false)
+  
+  const [recintos, setRecintos] = useState<RecintoDetailed[]>([])
+  const [loading, setLoading] = useState(false)
   const [mounted, setMounted] = useState(false)
+  const [savingId, setSavingId] = useState<string | number | null>(null)
 
-  // Fetch Stats for current selection
-  const fetchStats = async (muni: string, rec: string) => {
-    setLocalLoading(true)
-    try {
-      let statsQuery: any;
-      let militantesQuery: any;
-      
-      const muniId = muni ? parseInt(muni) : null;
-      const recintoId = rec ? parseInt(rec) : null;
+  // -- BUSCADOR INTELIGENTE --
+  const [allMunicipios, setAllMunicipios] = useState<any[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [filteredMuns, setFilteredMuns] = useState<any[]>([])
 
-      if (recintoId) {
-        statsQuery = supabase.from('resumen_por_recinto').select('*').eq('recinto_id', recintoId).maybeSingle()
-        militantesQuery = supabase.from('militantes').select('id', { count: 'exact', head: true }).eq('recinto_id', recintoId)
-      } else if (muniId) {
-        statsQuery = supabase.from('resumen_por_municipio').select('*').eq('municipio_id', muniId).maybeSingle()
-        militantesQuery = supabase.from('militantes').select('id', { count: 'exact', head: true }).eq('municipio_id', muniId)
-      } else {
-        statsQuery = supabase.from('resumen_global').select('*').maybeSingle()
-        militantesQuery = supabase.from('militantes').select('id', { count: 'exact', head: true })
-      }
-
-      const [statsRes, militantesRes] = await Promise.all([statsQuery, militantesQuery])
-      
-      const defaultData = statsRes.data || {
-        mesas_reportadas: 0,
-        total_mesas: 0,
-        total_jachajakisa: 0,
-        total_patria: 0,
-        total_blancos: 0,
-        total_nulos: 0,
-        total_no_utilizadas: 0,
-        total_votos: 0
-      };
-
-      setLocalStats({
-        total_militantes: militantesRes.count || 0,
-        mesas_reportadas: defaultData.mesas_reportadas || 0,
-        total_mesas: defaultData.total_mesas || 0,
-        votos_jach: defaultData.total_jachajakisa || 0,
-        votos_patria: defaultData.total_patria || 0,
-        votos_blancos: defaultData.total_blancos || 0,
-        votos_nulos: defaultData.total_nulos || 0,
-        votos_no_utilizadas: defaultData.total_no_utilizadas || 0,
-        total_votos: defaultData.total_votos || 0,
-        nombre: recintoId ? (statsRes.data?.recinto || 'Recinto') : (muniId ? (statsRes.data?.municipio || 'Municipio') : 'Voto Global')
-      })
-    } catch (err) {
-      console.error("Error fetching stats:", err)
-    } finally {
-      setLocalLoading(false)
+  // 0. Cargar Todos los Municipios para el Buscador
+  useEffect(() => {
+    const loadAll = async () => {
+      const { data } = await supabase
+        .from('municipios')
+        .select('id, nombre, provincia_id, provincias(nombre)')
+        .neq('nombre', 'Oruro')
+        .order('nombre')
+      if (data) setAllMunicipios(data)
     }
+    loadAll()
+  }, [])
+
+  // Filtrar sugerencias
+  useEffect(() => {
+    if (searchQuery.length < 1) {
+      setFilteredMuns([])
+      return
+    }
+    const filtered = allMunicipios.filter(m => 
+      m.nombre.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      m.provincias?.nombre?.toLowerCase().includes(searchQuery.toLowerCase())
+    )
+    setFilteredMuns(filtered.slice(0, 8))
+  }, [searchQuery, allMunicipios])
+
+  const handleSelectSuggestion = (m: any) => {
+    setSelectedProvincia(m.provincia_id.toString())
+    setSelectedMuni(m.id.toString())
+    setSearchQuery(m.nombre)
+    setShowSuggestions(false)
   }
 
-  // 1. Initial Load (Municipio list only)
+  // 1. Cargar Provincias
   useEffect(() => {
     setMounted(true)
+    const loadProvincias = async () => {
+      const { data } = await supabase.from('provincias').select('id, nombre').order('nombre')
+      if (data) setProvincias(data)
+    }
+    loadProvincias()
+  }, [])
+
+  // 2. Cargar Municipios cuando cambia Provincia
+  useEffect(() => {
+    if (!selectedProvincia) {
+      setMunicipios([])
+      setSelectedMuni('')
+      return
+    }
     const loadMunicipios = async () => {
-      const { data } = await supabase.from('municipios').select('id, nombre').order('nombre')
+      const { data } = await supabase
+        .from('municipios')
+        .select('id, nombre')
+        .eq('provincia_id', selectedProvincia)
+        .neq('nombre', 'Oruro') 
+        .order('nombre')
       if (data) setMunicipios(data)
     }
     loadMunicipios()
-  }, [])
+  }, [selectedProvincia])
 
-  // 2. Reaction to Filters & Realtime (Unified)
-  useEffect(() => {
-    if (!mounted) return
-    
-    // Cooldown para evitar saturación (5 segundos)
-    let timeout: NodeJS.Timeout | null = null;
-    const throttledRefetch = () => {
-      if (timeout) return;
-      fetchStats(selectedMuni, selectedRecinto);
-      timeout = setTimeout(() => { timeout = null }, 5000);
-    };
-
-    // Load initial or filtered stats
-    fetchStats(selectedMuni, selectedRecinto)
-
-    // Load recintos list if muni selected
-    if (selectedMuni) {
-      setRecintosLoading(true)
-      supabase
-        .from('recintos')
-        .select('id, nombre, zonas!inner(municipio_id)')
-        .eq('zonas.municipio_id', selectedMuni)
-        .order('nombre')
-        .then(({ data, error }) => {
-          if (!error) setRecintos(data || [])
-          setRecintosLoading(false)
-        })
-    } else {
+  // 3. Cargar Recintos (Fix Inner Join)
+  const loadRecintosData = useCallback(async () => {
+    if (!selectedMuni) {
       setRecintos([])
+      return
+    }
+    setLoading(true)
+    const { data: rows, error } = await supabase
+      .from('recintos')
+      .select(`
+        id, nombre, zona_id,
+        zonas!inner ( id, nombre, municipio_id, municipios(nombre) ),
+        militantes ( id, nombre, apellido_paterno, ci, telefono, cargo_interno, mesa_id ),
+        mesas (
+          id, numero
+        )
+      `)
+      .eq('zonas.municipio_id', selectedMuni)
+      .order('nombre')
+
+    if (error) {
+      setLoading(false)
+      return
     }
 
-    // Subscribe to changes
-    const channel = supabase
-      .channel(`filtros_realtime_${selectedMuni}_${selectedRecinto}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'resultados_mesa' }, throttledRefetch)
-      .subscribe()
-    
-    return () => { 
-      if (timeout) clearTimeout(timeout);
-      supabase.removeChannel(channel);
+    const processed: RecintoDetailed[] = (rows || []).map((r: any) => {
+      const allMilitantes = r.militantes || []
+      const jefe = allMilitantes.find((m: any) => m.cargo_interno === 'JEFE DE RECINTO')
+      
+      return {
+        id: r.id,
+        nombre: r.nombre,
+        zona_id: r.zona_id,
+        localidad: r.zonas?.nombre || '',
+        municipio_id: parseInt(selectedMuni),
+        jefe: jefe || null,
+        mesas: (r.mesas || []).map((m: any) => ({
+          id: m.id,
+          numero: m.numero,
+          recinto_id: r.id,
+          delegado: allMilitantes.find((mil: any) => mil.mesa_id === m.id && mil.cargo_interno !== 'JEFE DE RECINTO') || null
+        })).sort((a: any, b: any) => parseInt(a.numero) - parseInt(b.numero))
+      }
+    })
+    setRecintos(processed)
+    setLoading(false)
+  }, [selectedMuni])
+
+  useEffect(() => {
+    loadRecintosData()
+  }, [loadRecintosData])
+
+  // --- ACTIONS ---
+
+  const handleAddRecinto = async () => {
+    const nombre = prompt("Nombre del recinto:")
+    if (!nombre) return
+    const localidad = prompt("Localidad:") || "Central"
+    setLoading(true)
+    let { data: zona } = await supabase.from('zonas').select('id').eq('municipio_id', selectedMuni).ilike('nombre', localidad).single()
+    if (!zona) {
+      const { data: newZona } = await supabase.from('zonas').insert([{ nombre: localidad, municipio_id: selectedMuni }]).select().single()
+      zona = newZona
     }
-  }, [mounted, selectedMuni, selectedRecinto])
+    if (zona) {
+      await supabase.from('recintos').insert([{ nombre, zona_id: zona.id }])
+      loadRecintosData()
+    }
+    setLoading(false)
+  }
+
+  const handleDeleteRecinto = async (id: number, nombre: string) => {
+    if (!confirm(`¿Eliminar recinto "${nombre}"?`)) return
+    await supabase.from('recintos').delete().eq('id', id)
+    loadRecintosData()
+  }
+
+  const handleAddMesa = async (recintoId: number, lastMesa: string) => {
+    const nextNum = (parseInt(lastMesa) || 0) + 1
+    await supabase.from('mesas').insert([{ numero: nextNum.toString(), recinto_id: recintoId }])
+    loadRecintosData()
+  }
+
+  const handleDeleteMesa = async (mesaId: number, numero: string) => {
+    if (!confirm(`¿Eliminar mesa ${numero}?`)) return
+    await supabase.from('mesas').delete().eq('id', mesaId)
+    loadRecintosData()
+  }
+
+  const handleSaveMilitante = async (recintoId: number, mesaId: number | null, cargo: string, formData: any) => {
+    const key = mesaId ? `mesa-${mesaId}` : `jefe-${recintoId}`
+    setSavingId(key)
+    const payload = {
+      nombre: formData.nombre,
+      apellido_paterno: formData.apellido,
+      ci: formData.ci,
+      telefono: formData.telefono,
+      recinto_id: recintoId,
+      mesa_id: mesaId,
+      cargo_interno: cargo,
+      municipio_id: parseInt(selectedMuni),
+      estado: 'activo'
+    }
+    const { error } = await safeMutation(() => supabase.from('militantes').upsert(payload, { onConflict: 'ci' }))
+    if (error) alert(error.message)
+    else loadRecintosData()
+    setSavingId(null)
+  }
+
+  const handleDownloadExcel = () => {
+    if (!selectedMuni || recintos.length === 0) return
+
+    const muniName = municipios.find(m => m.id.toString() === selectedMuni)?.nombre || 'Municipio'
+    const exportData: any[] = []
+
+    recintos.forEach(rec => {
+      // Hilera de Jefe de Recinto
+      exportData.push({
+        'MUNICIPIO': muniName,
+        'LOCALIDAD': rec.localidad,
+        'RECINTO': rec.nombre,
+        'N° MESA': 'JEFE',
+        'CARGO': 'JEFE DE RECINTO',
+        'C.I. CARNET': rec.jefe?.ci || '',
+        'NOMBRES': rec.jefe?.nombre || '',
+        'APELLIDOS': rec.jefe?.apellido_paterno || '',
+        'CELULAR': rec.jefe?.telefono || ''
+      })
+
+      // Hileras de Mesas
+      rec.mesas.forEach(mesa => {
+        exportData.push({
+          'MUNICIPIO': muniName,
+          'LOCALIDAD': rec.localidad,
+          'RECINTO': rec.nombre,
+          'N° MESA': mesa.numero,
+          'CARGO': 'DELEGADO',
+          'C.I. CARNET': mesa.delegado?.ci || '',
+          'NOMBRES': mesa.delegado?.nombre || '',
+          'APELLIDOS': mesa.delegado?.apellido_paterno || '',
+          'CELULAR': mesa.delegado?.telefono || ''
+        })
+      })
+
+      // Espacio opcional entre recintos
+      exportData.push({})
+    })
+
+    const ws = XLSX.utils.json_to_sheet(exportData)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Planilla Rural')
+
+    // Ajustar anchos de columna
+    const wscols = [
+      { wch: 20 }, { wch: 20 }, { wch: 35 }, { wch: 10 }, { wch: 20 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 15 }
+    ]
+    ws['!cols'] = wscols
+
+    XLSX.writeFile(wb, `Planilla_Rural_${muniName}_2026.xlsx`)
+  }
 
   if (!mounted) return null
 
-  const localValidos = (localStats?.votos_jach || 0) + (localStats?.votos_patria || 0)
-  const localPctJach = localValidos > 0 ? ((localStats.votos_jach / localValidos) * 100).toFixed(1) : '0.0'
-  const localPctPatria = localValidos > 0 ? ((localStats.votos_patria / localValidos) * 100).toFixed(1) : '0.0'
-  const localPctCobertura = (localStats?.total_mesas || 0) > 0 ? ((localStats.mesas_reportadas / localStats.total_mesas) * 100).toFixed(1) : '0.0'
-
-  // Render
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, paddingBottom: 80, width: '100%' }}>
+    <div className="flex flex-col w-full pb-20 max-w-7xl mx-auto px-4">
       
-      {/* Header Premium */}
-      <div style={{ 
-        display: 'flex', flexDirection: window.innerWidth < 768 ? 'column' : 'row', 
-        alignItems: window.innerWidth < 768 ? 'flex-start' : 'center', 
-        justifyContent: 'space-between', gap: 16, padding: '32px 40px',
-        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        borderRadius: 40, color: 'white', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)', 
-        position: 'relative', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.1)'
-      }}>
-        <div style={{ position: 'absolute', top: 0, right: 0, padding: 48, opacity: 0.05, pointerEvents: 'none' }}>
-            <Filter size={180} />
-        </div>
-        <div style={{ position: 'relative', zIndex: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-            <div style={{ padding: 10, background: '#2563eb', borderRadius: 12, display: 'flex' }}>
-                <Search size={22} />
+      {/* 1. Header */}
+      <div className="relative bg-slate-900 rounded-3xl p-6 text-white shadow-xl border border-white/5 mb-6 overflow-hidden">
+        <div className="absolute -bottom-10 -right-10 opacity-5 pointer-events-none"><Landmark size={150} /></div>
+        <div className="relative z-10 flex justify-between items-center">
+          <div className="flex items-center gap-4">
+            <div className="p-2.5 bg-red-600 rounded-xl"><Shield size={20} className="text-white" /></div>
+            <div>
+              <h1 className="text-xl font-black uppercase italic tracking-tight">Registro Rural <span className="text-red-500">2026</span></h1>
+              <p className="text-slate-400 font-bold text-[10px] uppercase tracking-widest mt-1">Gestión Estructural y Territorial</p>
             </div>
-            <h1 style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.05em' }}>Consulta Territorial</h1>
           </div>
-          <p style={{ color: '#94a3b8', fontWeight: 500, maxWidth: 500, fontSize: 14 }}>
-             Buscador inteligente de resultados por Municipio y Recinto. 
-             Selecciona una ubicación para auditar los reportes en tiempo real.
-          </p>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, position: 'relative', zIndex: 10 }}>
-            <button 
-                onClick={() => { setSelectedMuni(''); setSelectedRecinto('') }}
-                className="btn"
-                style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '12px 24px', borderRadius: 16 }}
-            >
-                <RotateCcw size={16} /> Reiniciar
-            </button>
-            <div className="badge badge-green" style={{ padding: '8px 16px', fontSize: 11, fontWeight: 900 }}>EN VIVO</div>
+          <button onClick={() => { setSelectedProvincia(''); setSelectedMuni(''); setSearchQuery('') }} className="bg-white/5 hover:bg-white/10 px-4 py-2 rounded-lg font-bold text-[9px] uppercase border border-white/5">Reiniciar</button>
         </div>
       </div>
 
-      {/* Selectores Estilo "Card" */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-        <div className="card" style={{ padding: 24, borderRadius: 32, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label className="label" style={{ marginLeft: 4 }}>Municipio / Jurisdicción</label>
-            <div style={{ position: 'relative' }}>
-                <Search style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={18} />
-                <select
-                    value={selectedMuni}
-                    onChange={(e) => { setSelectedMuni(e.target.value); setSelectedRecinto('') }}
-                    className="input"
-                    style={{ paddingLeft: 48, height: 56, fontSize: 16, fontWeight: 800, borderRadius: 16, background: '#f8fafc' }}
-                >
-                    <option value="">Todo el Departamento</option>
-                    {municipios.map((m: any) => (
-                        <option key={m.id} value={m.id}>{m.nombre}</option>
-                    ))}
-                </select>
-            </div>
-        </div>
+      {/* 2. Filtros */}
+      <div className="bg-white rounded-2xl p-4 shadow-lg border border-slate-100 flex flex-col md:flex-row gap-4 mb-4">
+          <div className="flex-1 space-y-1 relative">
+              <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Buscador Inteligente</label>
+              <div className="relative">
+                <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input 
+                  type="text" 
+                  value={searchQuery}
+                  onChange={e => { setSearchQuery(e.target.value); setShowSuggestions(true) }}
+                  onFocus={() => setShowSuggestions(true)}
+                  placeholder="Escribe el municipio..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs font-black uppercase outline-none focus:ring-2 focus:ring-red-600/10 focus:border-red-600 transition-all"
+                />
+              </div>
 
-        <div className="card" style={{ padding: 24, borderRadius: 32, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label className="label" style={{ marginLeft: 4 }}>Recinto Electoral</label>
-            <div style={{ position: 'relative' }}>
-                <MapPin style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={18} />
-                <select
-                    value={selectedRecinto}
-                    onChange={(e) => setSelectedRecinto(e.target.value)}
-                    disabled={!selectedMuni || recintosLoading}
-                    className="input"
-                    style={{ paddingLeft: 48, height: 56, fontSize: 16, fontWeight: 800, borderRadius: 16, background: '#f8fafc' }}
-                >
-                    <option value="">{recintosLoading ? 'Cargando...' : (selectedMuni ? 'Todos los Recintos' : 'Elija un municipio')}</option>
-                    {recintos.map((r: any) => (
-                        <option key={r.id} value={r.id.toString()}>{r.nombre}</option>
-                    ))}
-                </select>
+              {/* Sugerencias Autocompletado */}
+              {showSuggestions && filteredMuns.length > 0 && (
+                <div className="absolute z-50 left-0 right-0 mt-2 bg-white border border-slate-100 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-2">
+                  {filteredMuns.map(m => (
+                    <button 
+                      key={m.id}
+                      onClick={() => handleSelectSuggestion(m)}
+                      className="w-full px-5 py-3 text-left hover:bg-slate-50 flex items-center justify-between group transition-colors border-b border-slate-50 last:border-0"
+                    >
+                      <div>
+                        <p className="text-[10px] font-black text-slate-900 uppercase">{m.nombre}</p>
+                        <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">Provincia {m.provincias?.nombre}</p>
+                      </div>
+                      <ChevronRight size={12} className="text-slate-200 group-hover:text-red-600 transition-colors" />
+                    </button>
+                  ))}
+                </div>
+              )}
+          </div>
+
+          <div className="flex-1 space-y-1">
+              <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Provincia</label>
+              <select value={selectedProvincia} onChange={e => setSelectedProvincia(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs font-black uppercase outline-none">
+                <option value="">Provincia...</option>
+                {provincias.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              </select>
+          </div>
+          <div className="flex-1 space-y-1">
+              <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Municipio Rural</label>
+              <select value={selectedMuni} onChange={e => { setSelectedMuni(e.target.value); setSearchQuery('') }} disabled={!selectedProvincia} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs font-black uppercase outline-none disabled:opacity-30">
+                <option value="">Municipio...</option>
+                {municipios.map(m => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+              </select>
+          </div>
+          {selectedMuni && (
+            <div className="flex items-end gap-2">
+              <button onClick={handleDownloadExcel} className="bg-green-600 text-white px-6 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-green-700 flex items-center gap-2 h-9 shadow-lg"><Download size={14} /> Descargar Excel</button>
+              <button onClick={handleAddRecinto} className="bg-slate-900 text-white px-6 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black flex items-center gap-2 h-9 shadow-lg"><PlusCircle size={14} /> Nuevo Recinto</button>
             </div>
-        </div>
+          )}
       </div>
 
-      {/* Título de Resultados */}
-      <div className="flex items-center gap-4 px-2">
-        <div className="h-[2px] flex-1 bg-slate-100"></div>
-        <div className="px-6 py-2 bg-blue-50 text-blue-700 rounded-full text-xs font-black uppercase tracking-widest shadow-sm ring-1 ring-blue-100">
-            {localStats?.nombre || 'General'}
-        </div>
-        <div className="h-[2px] flex-1 bg-slate-100"></div>
-      </div>
+      {showSuggestions && <div className="fixed inset-0 z-40 bg-transparent" onClick={() => setShowSuggestions(false)}></div>}
 
-      {/* Grid de Métricas */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 20 }}>
-        <div className="card" style={{ padding: 24, borderRadius: 32, position: 'relative' }}>
-            <Users size={40} style={{ position: 'absolute', top: 20, right: 20, opacity: 0.1 }} />
-            <span className="label">Militantes</span>
-            <div style={{ fontSize: 32, fontWeight: 900, color: '#1e293b', letterSpacing: '-0.05em' }}>
-                {localLoading ? '...' : (localStats?.total_militantes || 0).toLocaleString()}
+      {/* 3. Recintos */}
+      {loading ? (
+        <div className="py-20 flex flex-col items-center justify-center text-slate-400 gap-3"><Loader2 size={32} className="animate-spin text-red-700" /><p className="text-[10px] font-black uppercase">Actualizando...</p></div>
+      ) : !selectedMuni ? (
+        <div className="py-24 flex flex-col items-center justify-center border-2 border-dashed border-slate-100 rounded-3xl text-slate-200 bg-slate-50/20"><Landmark size={64} className="opacity-10" /></div>
+      ) : (
+        <div className="space-y-10">
+          {recintos.map((recinto) => (
+            <div key={recinto.id} className="space-y-4">
+              <RecintoHeaderComp 
+                recinto={recinto} 
+                onRefresh={loadRecintosData} 
+                onAddMesa={() => handleAddMesa(recinto.id, recinto.mesas[recinto.mesas.length-1]?.numero || '0')}
+                onDelete={() => handleDeleteRecinto(recinto.id, recinto.nombre)}
+              />
+              <div className="bg-white border border-slate-100 shadow-xl rounded-3xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[800px]">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-100">
+                        <th className="py-4 px-6 text-[9px] font-black text-slate-400 uppercase w-20">N° Mesa</th>
+                        <th className="py-4 px-4 text-[9px] font-black text-slate-400 uppercase w-40">Cargo</th>
+                        <th className="py-4 px-2 text-[9px] font-black text-slate-400 uppercase">C.I. Carnet</th>
+                        <th className="py-4 px-2 text-[9px] font-black text-slate-400 uppercase">Nombres</th>
+                        <th className="py-4 px-2 text-[9px] font-black text-slate-400 uppercase">Apellidos</th>
+                        <th className="py-4 px-2 text-[9px] font-black text-slate-400 uppercase">Celular</th>
+                        <th className="py-4 px-6 text-right text-[9px] font-black text-slate-400 uppercase w-24">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      <RecordRow 
+                        item={{ numero: 'J', cargo: 'JEFE DE RECINTO', data: recinto.jefe }} 
+                        onSave={(data) => handleSaveMilitante(recinto.id, null, 'JEFE DE RECINTO', data)}
+                        isSaving={savingId === `jefe-${recinto.id}`}
+                      />
+                      {recinto.mesas.map((mesa) => (
+                        <RecordRow 
+                          key={mesa.id}
+                          item={{ id: mesa.id, numero: mesa.numero, cargo: 'DELEGADO', data: mesa.delegado }} 
+                          onSave={(data) => handleSaveMilitante(recinto.id, mesa.id, 'DELEGADO', data)}
+                          onDelete={() => handleDeleteMesa(mesa.id, mesa.numero)}
+                          isSaving={savingId === `mesa-${mesa.id}`}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-            <p style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>Total registrados</p>
+          ))}
         </div>
+      )}
+    </div>
+  )
+}
 
-        <div className="card" style={{ padding: 24, borderRadius: 32, position: 'relative', borderBottom: '6px solid #f5c518' }}>
-            <Vote size={40} style={{ position: 'absolute', top: 20, right: 20, opacity: 0.1 }} />
-            <span className="label">JACHAJAKISA</span>
-            <div style={{ fontSize: 32, fontWeight: 900, color: '#d97706', letterSpacing: '-0.05em' }}>
-                {localLoading ? '...' : (localStats?.votos_jach || 0).toLocaleString()}
-            </div>
-            <div className="badge badge-yellow" style={{ fontSize: 10, fontWeight: 900 }}>{localPctJach}%</div>
-        </div>
+function RecintoHeaderComp({ recinto, onRefresh, onAddMesa, onDelete }: any) {
+  const [valNombre, setValNombre] = useState(recinto.nombre)
+  const [valLocalidad, setValLocalidad] = useState(recinto.localidad)
+  const [loading, setLoading] = useState(false)
 
-        <div className="card" style={{ padding: 24, borderRadius: 32, position: 'relative', borderBottom: '6px solid #dc2626' }}>
-            <Vote size={40} style={{ position: 'absolute', top: 20, right: 20, opacity: 0.1 }} />
-            <span className="label">PATRIA-ORURO</span>
-            <div style={{ fontSize: 32, fontWeight: 900, color: '#dc2626', letterSpacing: '-0.05em' }}>
-                {localLoading ? '...' : (localStats?.votos_patria || 0).toLocaleString()}
-            </div>
-            <div className="badge badge-red" style={{ fontSize: 10, fontWeight: 900 }}>{localPctPatria}%</div>
-        </div>
+  const hasChanges = valNombre !== recinto.nombre || valLocalidad !== recinto.localidad
 
-        <div className="card" style={{ padding: 24, borderRadius: 32, position: 'relative' }}>
-            <CheckCircle size={40} style={{ position: 'absolute', top: 20, right: 20, opacity: 0.1 }} />
-            <span className="label">Cobertura</span>
-            <div style={{ fontSize: 32, fontWeight: 900, color: '#1e293b', letterSpacing: '-0.05em' }}>
-                {localLoading ? '...' : `${localStats?.mesas_reportadas || 0}/${localStats?.total_mesas || 0}`}
-            </div>
-            <div className="badge badge-blue" style={{ fontSize: 10, fontWeight: 900 }}>{localPctCobertura}% mesas</div>
-        </div>
-      </div>
+  const handleSaveHeader = async () => {
+    setLoading(true)
+    if (valNombre !== recinto.nombre) {
+      await supabase.from('recintos').update({ nombre: valNombre }).eq('id', recinto.id)
+    }
+    if (valLocalidad !== recinto.localidad) {
+      await supabase.from('zonas').update({ nombre: valLocalidad }).eq('id', recinto.zona_id)
+    }
+    await onRefresh()
+    setLoading(false)
+  }
 
-      {/* Otras Métricas */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20 }}>
-        <div className="card" style={{ borderRadius: 40, padding: 32, display: 'flex', alignItems: 'center', justifyContent: 'space-around' }}>
-            <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 24, fontWeight: 900, color: '#475569' }}>{localLoading ? '...' : (localStats?.votos_blancos || 0).toLocaleString()}</div>
-                <div className="label" style={{ fontSize: 10 }}>Blancos</div>
-            </div>
-            <div style={{ width: 1, height: 40, background: '#e2e8f0' }}></div>
-            <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 24, fontWeight: 900, color: '#475569' }}>{localLoading ? '...' : (localStats?.votos_nulos || 0).toLocaleString()}</div>
-                <div className="label" style={{ fontSize: 10 }}>Nulos</div>
-            </div>
-            <div style={{ width: 1, height: 40, background: '#e2e8f0' }}></div>
-            <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 24, fontWeight: 900, color: '#3b82f6' }}>{localLoading ? '...' : (localStats?.votos_no_utilizadas || 0).toLocaleString()}</div>
-                <div className="label" style={{ fontSize: 10 }}>No Utilizadas</div>
-            </div>
-            <div style={{ width: 1, height: 40, background: '#e2e8f0' }}></div>
-            <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 24, fontWeight: 900, color: '#2563eb' }}>{localLoading ? '...' : (localStats?.total_votos || 0).toLocaleString()}</div>
-                <div className="label" style={{ fontSize: 10 }}>Votos Totales</div>
-            </div>
+  return (
+    <div className="flex items-center justify-between gap-4 px-2">
+      <div className="flex items-center gap-4 flex-1">
+        <div className="w-12 h-12 bg-red-600 text-white rounded-2xl flex items-center justify-center font-black text-xl shadow-lg ring-4 ring-white shrink-0">{valNombre[0]}</div>
+        <div className="space-y-1 flex-1">
+          <div className="flex items-center gap-2 group/title">
+             <input 
+               value={valNombre}
+               onChange={e => setValNombre(e.target.value)}
+               className="text-lg font-black text-slate-900 uppercase tracking-tighter bg-transparent border-none p-0 focus:ring-0 outline-none w-full hover:bg-slate-50 transition-colors"
+               placeholder="Nombre del recinto..."
+             />
+             <Edit2 size={12} className="text-slate-200 group-hover/title:text-slate-400 shrink-0" />
+          </div>
+          <div className="flex items-center gap-2 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200 w-fit">
+             <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Localidad:</span>
+             <input 
+               value={valLocalidad}
+               onChange={e => setValLocalidad(e.target.value)}
+               className="text-[10px] font-black text-red-600 uppercase bg-transparent border-none p-0 focus:ring-0 outline-none w-32 md:w-48"
+               placeholder="Ingresar..."
+             />
+          </div>
         </div>
         
-        <div className="card" style={{ borderRadius: 40, padding: 32, display: 'flex', alignItems: 'center', gap: 20 }}>
-            <div style={{ padding: 16, background: '#fff7ed', color: '#ea580c', borderRadius: 24 }}>
-                <Activity size={32} />
-            </div>
-            <div>
-                <h4 style={{ fontSize: 18, fontWeight: 900, color: '#1e293b', lineHeight: 1 }}>Estado de Carga</h4>
-                <p style={{ color: '#64748b', fontWeight: 500, fontSize: 14, marginTop: 4 }}>
-                    {localStats?.mesas_reportadas === localStats?.total_mesas && localStats?.total_mesas > 0 
-                      ? 'Carga completa en esta jurisdicción.' 
-                      : 'Auditando registros entrantes...'}
-                </p>
-            </div>
-        </div>
+        {/* BOTON GUARDAR CABECERA (VISUAL) */}
+        {hasChanges && (
+          <button 
+            onClick={handleSaveHeader}
+            className="flex items-center gap-2 bg-red-600 text-white px-3 py-1.5 rounded-lg font-black text-[9px] uppercase shadow-lg animate-bounce"
+          >
+            {loading ? <Loader2 size={10} className="animate-spin" /> : <Save size={12} />}
+            Guardar Cambios
+          </button>
+        )}
       </div>
 
+      <div className="flex items-center gap-3">
+         <div className="text-right hidden sm:block">
+            <div className="text-[8px] font-black text-slate-400 uppercase mb-0.5 whitespace-nowrap">Potencial</div>
+            <div className="text-xl font-black text-slate-800 leading-none">{recinto.mesas.length} <span className="text-[10px] text-slate-400">M</span></div>
+         </div>
+         <div className="flex gap-1">
+            <button onClick={onAddMesa} className="bg-slate-900 text-white p-2.5 rounded-xl hover:bg-black transition-all shadow-md"><Plus size={16} /></button>
+            <button onClick={onDelete} className="bg-slate-100 text-slate-300 p-2.5 rounded-xl hover:bg-red-600 hover:text-white transition-all shadow-sm"><Trash2 size={16} /></button>
+         </div>
+      </div>
     </div>
+  )
+}
+
+function RecordRow({ item, onSave, onDelete, isSaving }: { item: any, onSave: (data: any) => void, onDelete?: () => void, isSaving: boolean }) {
+  const [formData, setFormData] = useState({ ci: item.data?.ci || '', nombre: item.data?.nombre || '', apellido: item.data?.apellido_paterno || '', telefono: item.data?.telefono || '' })
+  useEffect(() => { setFormData({ ci: item.data?.ci || '', nombre: item.data?.nombre || '', apellido: item.data?.apellido_paterno || '', telefono: item.data?.telefono || '' }) }, [item.data])
+  const hasChanges = formData.ci !== (item.data?.ci || '') || formData.nombre !== (item.data?.nombre || '') || formData.apellido !== (item.data?.apellido_paterno || '') || formData.telefono !== (item.data?.telefono || '')
+  return (
+    <tr className={`${item.cargo === 'JEFE DE RECINTO' ? 'bg-red-50/20' : 'hover:bg-slate-50/50'} transition-all group`}>
+      <td className="py-3 px-6"><div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-[10px] ${item.cargo === 'JEFE DE RECINTO' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{item.numero}</div></td>
+      <td className="py-3 px-4"><span className={`text-[8px] font-black uppercase px-2 py-1 rounded-md border tracking-wider flex items-center justify-center w-fit ${item.cargo === 'JEFE DE RECINTO' ? 'bg-red-600 border-red-700 text-white' : 'bg-white border-slate-200 text-slate-400'}`}>{item.cargo}</span></td>
+      <td className="py-2 px-1"><input value={formData.ci} onChange={e => setFormData({ ...formData, ci: e.target.value })} placeholder="C.I." className="w-full bg-slate-50/50 border border-slate-200 rounded-lg py-1.5 px-3 text-[10px] font-black uppercase focus:bg-white focus:ring-2 focus:ring-red-600 outline-none" /></td>
+      <td className="py-2 px-1"><input value={formData.nombre} onChange={e => setFormData({ ...formData, nombre: e.target.value })} placeholder="Nombres..." className="w-full bg-slate-50/50 border border-slate-200 rounded-lg py-1.5 px-3 text-[10px] font-black uppercase focus:bg-white focus:ring-2 focus:ring-red-600 outline-none" /></td>
+      <td className="py-2 px-1"><input value={formData.apellido} onChange={e => setFormData({ ...formData, apellido: e.target.value })} placeholder="Apellidos..." className="w-full bg-slate-50/50 border border-slate-200 rounded-lg py-1.5 px-3 text-[10px] font-black uppercase focus:bg-white focus:ring-2 focus:ring-red-600 outline-none" /></td>
+      <td className="py-2 px-1"><input value={formData.telefono} onChange={e => setFormData({ ...formData, telefono: e.target.value })} placeholder="Celular" className="w-full bg-slate-50/50 border border-slate-200 rounded-lg py-1.5 px-3 text-[10px] font-black focus:ring-2 focus:ring-red-600 outline-none" /></td>
+      <td className="py-3 px-6 text-right flex items-center justify-end gap-2">
+        <button onClick={() => onSave(formData)} disabled={!hasChanges || isSaving || !formData.ci} className={`w-8 h-8 flex items-center justify-center rounded-lg transition-all shadow-md ${hasChanges ? 'bg-red-600 text-white hover:scale-110 active:scale-90' : 'bg-slate-50 text-slate-200 pointer-events-none'}`}>{isSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={14} />}</button>
+        {onDelete && <button onClick={onDelete} className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-200 hover:text-red-600 transition-all opacity-0 group-hover:opacity-100"><Trash2 size={12} /></button>}
+      </td>
+    </tr>
   )
 }

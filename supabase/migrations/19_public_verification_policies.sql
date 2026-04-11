@@ -26,3 +26,14 @@ DROP POLICY IF EXISTS "public_insert_militantes_update" ON public.militantes;
 CREATE POLICY "public_insert_militantes_update" ON public.militantes
 FOR UPDATE
 USING (true);
+
+-- 4. Permitir envío de resultados de mesa (el cerebro de la validación está en la app)
+DROP POLICY IF EXISTS "public_insert_resultados" ON public.resultados_mesa;
+CREATE POLICY "public_insert_resultados" ON public.resultados_mesa
+FOR INSERT 
+WITH CHECK (true);
+
+DROP POLICY IF EXISTS "public_update_resultados" ON public.resultados_mesa;
+CREATE POLICY "public_update_resultados" ON public.resultados_mesa
+FOR UPDATE
+USING (true);
