@@ -17,6 +17,7 @@ export const appCache: {
   delegadosStats: null,
 }
 
+// Singleton for Supabase Client to avoid "Lock not released" in Dev (HMR)
 let client: ReturnType<typeof createBrowserClient> | null = null;
 
 export const supabase = (() => {
@@ -28,7 +29,16 @@ export const supabase = (() => {
   if (!client) {
     client = createBrowserClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+          // Optimization: single tab instance for locks if needed, 
+          // but defaults usually work if initialization is stable.
+        }
+      }
     );
   }
   return client;
@@ -37,17 +47,18 @@ export const supabase = (() => {
 /**
  * Registra una acción en la tabla de auditoría.
  */
-export async function logAuditAction(accion: string, tabla?: string, registro_id?: string, detalles?: any) {
+export async function logAuditAction(operacion: 'INSERT' | 'UPDATE' | 'DELETE', tabla: string, registro_id: string, detalles: { antes?: any, despues?: any } = {}) {
   try {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    await supabase.from('logs_auditoria').insert({
+    await supabase.from('auditoria_log').insert({
       usuario_id: user.id,
-      accion,
+      operacion,
       tabla,
-      registro_id,
-      detalles: detalles || {},
+      registro_id: registro_id.toString(),
+      datos_antes: detalles.antes || null,
+      datos_despues: detalles.despues || null,
     });
   } catch (err) {
     console.error('No se pudo registrar log de auditoría:', err);
@@ -55,8 +66,7 @@ export async function logAuditAction(accion: string, tabla?: string, registro_id
 }
 
 /**
- * Wrapper para mutaciones (insert/update/delete) que maneja reintentos básicos 
- * en caso de micro-cortes de internet.
+ * Wrapper para mutaciones con lógica de reintentos mejorada.
  */
 export async function safeMutation<T = any>(
   operation: () => Promise<{ data: T | null; error: any }>,
@@ -71,31 +81,35 @@ export async function safeMutation<T = any>(
       if (!result.error) return result;
       
       lastError = result.error;
-      // Solo reintentamos si es error de red o timeout (502, 503, 504, 408, etc)
-      const isNetworkError = !result.error.status || [408, 502, 503, 504].includes(result.error.status);
-      if (!isNetworkError) break;
+      
+      // Determine if it's a retryable network error
+      const status = result.error?.status;
+      
+      // We only retry for 408 (Timeout), 502, 503, 504 or when status is missing entirely (network drop)
+      const isNetworkError = !status || [408, 502, 503, 504].includes(status);
+      
+      // If NOT a network error (e.g. 400, 401, 403, 409), DO NOT RETRY
+      if (!isNetworkError) {
+        console.warn('PostgREST or Client Error (aborting retry):', result.error);
+        break;
+      }
 
-      console.warn(`Intento ${i + 1} fallido por red. Reintentando en ${delay}ms...`);
+      console.warn(`Intento ${i + 1} fallido (${status || 'red'}). Reintentando en ${delay}ms...`);
       await new Promise(res => setTimeout(res, delay));
-      delay *= 2; // Backoff exponencial
+      delay *= 2; 
     } catch (err) {
       lastError = err;
-      // Logging the error for debugging
       console.error(`Error in safeMutation (attempt ${i + 1}):`, err);
-      
       await new Promise(res => setTimeout(res, delay));
       delay *= 2;
     }
   }
 
-  // Si llegamos aquí con un error, intentamos darle un mensaje legible
   if (lastError) {
-    if (lastError.code === '23505') {
-      lastError.message = 'Ya existe un registro con estos datos (CI o Código duplicado).';
-    } else if (lastError.code === '42P01') {
-      lastError.message = 'Error de configuración: Tabla no encontrada.';
-    } else if (lastError.message === 'Failed to fetch') {
-      lastError.message = 'No hay conexión a internet.';
+    if (lastError.code === '23505' || lastError.status === 409) {
+      lastError.message = 'Ya existe un registro con estos datos (CI o Mesa ocupada).';
+    } else if (lastError.message === 'Failed to fetch' || !lastError.status) {
+      lastError.message = 'Sin conexión o el servidor no responde.';
     }
   }
 

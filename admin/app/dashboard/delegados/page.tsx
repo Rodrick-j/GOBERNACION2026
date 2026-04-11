@@ -33,6 +33,21 @@ export default function DelegadosPage() {
   const [availableMilitantes, setAvailableMilitantes] = useState<any[]>([])
   const [loadingManagement, setLoadingManagement] = useState(false)
   const [assigningToMesa, setAssigningToMesa] = useState<number | null>(null)
+
+  // Nuevo Recinto Modal
+  const [showNewRecintoModal, setShowNewRecintoModal] = useState(false)
+  const [locationsDB, setLocationsDB] = useState<any[]>([])
+  const [newRecintoForm, setNewRecintoForm] = useState({
+    nombre: '',
+    provincia_id: '',
+    municipio_id: '',
+    zona_id: '',
+    mesas: 1
+  })
+  const [savingRecinto, setSavingRecinto] = useState(false)
+  const [locationProvincias, setLocationProvincias] = useState<any[]>([])
+  const [locationMunicipios, setLocationMunicipios] = useState<any[]>([])
+  const [locationZonas, setLocationZonas] = useState<any[]>([])
   
   // Stats inicializados con caché si existe
   const [stats, setStats] = useState(appCache.delegadosStats || {
@@ -140,6 +155,66 @@ export default function DelegadosPage() {
   useEffect(() => {
     fetchData()
   }, [fetchData])
+
+  const fetchLocations = async () => {
+    // Solo cargar si aún no lo hemos hecho
+    if (locationsDB.length > 0) return
+    const { data } = await supabase.from('provincias').select('id, nombre, municipios(id, nombre, zonas(id, nombre))')
+    if (data) {
+      setLocationsDB(data)
+      setLocationProvincias(data)
+    }
+  }
+
+  const openNewRecintoModal = () => {
+    fetchLocations()
+    setShowNewRecintoModal(true)
+    setNewRecintoForm({ nombre: '', provincia_id: '', municipio_id: '', zona_id: '', mesas: 1 })
+    setLocationMunicipios([])
+    setLocationZonas([])
+  }
+
+  const handleCreateRecinto = async () => {
+    if (!newRecintoForm.nombre.trim() || !newRecintoForm.zona_id) {
+      alert("Debes ingresar un nombre y seleccionar la zona/distrito.")
+      return
+    }
+
+    setSavingRecinto(true)
+    try {
+      // 1. Crear el Recinto
+      const { data: newRecinto, error: recintoError } = await supabase
+        .from('recintos')
+        .insert({
+          nombre: newRecintoForm.nombre.trim(),
+          zona_id: parseInt(newRecintoForm.zona_id)
+        })
+        .select()
+        .single()
+
+      if (recintoError) throw recintoError
+
+      // 2. Crear las Mesas correspondientes
+      if (newRecintoForm.mesas > 0) {
+        const newRows = Array.from({ length: newRecintoForm.mesas }).map((_, i) => ({
+          recinto_id: newRecinto.id,
+          numero: (i + 1).toString(),
+          activa: true
+        }))
+        const { error: mesasError } = await supabase.from('mesas').insert(newRows)
+        if (mesasError) throw mesasError
+      }
+
+      await fetchData()
+      setShowNewRecintoModal(false)
+    } catch (e: any) {
+      console.error(e)
+      alert("Error al crear recinto: " + e.message)
+    } finally {
+      setSavingRecinto(false)
+    }
+  }
+
 
   const handleSaveMesas = async () => {
     if (!editingRecinto) return
@@ -360,6 +435,9 @@ export default function DelegadosPage() {
           </select>
           <button className="btn btn-outline" style={{ whiteSpace:'nowrap' }}>
             <Download size={15} /> Exportar Excel
+          </button>
+          <button className="btn btn-gold" style={{ whiteSpace:'nowrap' }} onClick={openNewRecintoModal}>
+            <Plus size={15} /> Nuevo Recinto
           </button>
         </div>
       </div>
@@ -803,6 +881,138 @@ export default function DelegadosPage() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL NUEVO RECINTO */}
+      {showNewRecintoModal && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 9999
+        }}>
+          <div className="card fade-in" style={{ 
+            width: 480, maxWidth: '90%', padding: 24,
+            boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5)',
+            border: '1px solid var(--border)' 
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ fontSize: 18, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Building size={18} color="var(--gold)" />
+                Crear Nuevo Recinto
+              </h3>
+              <button 
+                onClick={() => setShowNewRecintoModal(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
+               Asegúrate de asignar correctamente la ubicación geográfica del recinto para los reportes electorales.
+            </p>
+
+            <div className="space-y-4">
+              <div>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Provincia *</label>
+                <select className="input" style={{ width: '100%' }} value={newRecintoForm.provincia_id} onChange={(e) => {
+                  const pId = e.target.value;
+                  setNewRecintoForm({...newRecintoForm, provincia_id: pId, municipio_id: '', zona_id: ''})
+                  const prov = locationsDB.find(p => p.id.toString() === pId)
+                  setLocationMunicipios(prov?.municipios || [])
+                  setLocationZonas([])
+                }}>
+                  <option value="">-- Seleccionar Provincia --</option>
+                  {locationProvincias.map(p => (
+                    <option key={p.id} value={p.id}>{p.nombre}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Municipio *</label>
+                <select className="input" style={{ width: '100%' }} value={newRecintoForm.municipio_id} disabled={!newRecintoForm.provincia_id} onChange={(e) => {
+                  const mId = e.target.value;
+                  setNewRecintoForm({...newRecintoForm, municipio_id: mId, zona_id: ''})
+                  const muni = locationMunicipios.find(m => m.id.toString() === mId)
+                  setLocationZonas(muni?.zonas || [])
+                }}>
+                  <option value="">-- Seleccionar Municipio --</option>
+                  {locationMunicipios.map(m => (
+                    <option key={m.id} value={m.id}>{m.nombre}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Distrito / Zona *</label>
+                <select className="input" style={{ width: '100%' }} value={newRecintoForm.zona_id} disabled={!newRecintoForm.municipio_id} onChange={(e) => {
+                  setNewRecintoForm({...newRecintoForm, zona_id: e.target.value})
+                }}>
+                  <option value="">-- Seleccionar Distrito --</option>
+                  {locationZonas.map(z => (
+                    <option key={z.id} value={z.id}>{z.nombre}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 4, color: 'var(--text-secondary)' }}>Nombre del Recinto *</label>
+                <input 
+                  type="text" 
+                  className="input" 
+                  style={{ width: '100%' }} 
+                  placeholder="Ej. U.E. Nacional Oruro..."
+                  value={newRecintoForm.nombre}
+                  onChange={(e) => setNewRecintoForm({...newRecintoForm, nombre: e.target.value})}
+                />
+              </div>
+
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: 16, borderRadius: 8, marginTop: 12, textAlign: 'center' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>MESAS A HABILITAR INICIALMENTE</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 20 }}>
+                  <button 
+                    onClick={() => setNewRecintoForm({...newRecintoForm, mesas: Math.max(0, newRecintoForm.mesas - 1)})}
+                    style={{ 
+                      width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-secondary)', 
+                      border: '1px solid var(--border)', color: 'var(--text-primary)', fontSize: 20, cursor: 'pointer'
+                    }}
+                  >-</button>
+                  <span style={{ fontSize: 32, fontWeight: 800, color: 'var(--gold)', minWidth: 60 }}>
+                    {newRecintoForm.mesas}
+                  </span>
+                  <button 
+                    onClick={() => setNewRecintoForm({...newRecintoForm, mesas: newRecintoForm.mesas + 1})}
+                    style={{ 
+                      width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-secondary)', 
+                      border: '1px solid var(--border)', color: 'var(--text-primary)', fontSize: 20, cursor: 'pointer'
+                    }}
+                  >+</button>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 12, marginTop: 24 }}>
+              <button 
+                className="btn btn-outline" 
+                style={{ flex: 1 }} 
+                onClick={() => setShowNewRecintoModal(false)}
+                disabled={savingRecinto}
+              >
+                Cancelar
+              </button>
+              <button 
+                className="btn btn-gold" 
+                style={{ flex: 1, display: 'flex', justifyContent: 'center' }} 
+                onClick={handleCreateRecinto}
+                disabled={savingRecinto || !newRecintoForm.nombre || !newRecintoForm.zona_id}
+              >
+                {savingRecinto ? <Loader2 size={16} className="animate-spin" /> : <><Save size={16} /> Crear Recinto</>}
+              </button>
+            </div>
           </div>
         </div>
       )}

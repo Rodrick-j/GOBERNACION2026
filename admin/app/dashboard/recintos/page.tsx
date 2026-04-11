@@ -110,8 +110,8 @@ export default function RecintosPage() {
     const { data, error } = await supabase
       .from('mesas')
       .select(`
-        id, numero, orden,
-        resultados_mesa ( id, estado, total_votos, acta_url )
+        id, numero,
+        resultados_mesa(votos_jachajakisa, votos_patria)
       `)
       .eq('recinto_id', recintoId)
       .order('numero')
@@ -399,8 +399,8 @@ export default function RecintosPage() {
                       {mesas.map(m => (
                         <div key={m.id} className="p-3 flex justify-between items-center hover:bg-white px-5 transition-colors">
                           <div className="flex flex-col">
-                             <span className="text-sm font-black text-slate-900">Mesa {m.numero}</span>
-                             <span className="text-[9px] font-bold text-slate-400 uppercase">Orden {m.orden}</span>
+                             <h4 className="font-bold text-sm">Mesa {m.numero}</h4>
+                             <span className="text-[9px] font-bold text-slate-400 uppercase">Habilitados: {m.total_habilitados || 'N/A'}</span>
                           </div>
                           <div>
                              {m.resultados_mesa?.length > 0 || m.resultados_mesa?.id ? (

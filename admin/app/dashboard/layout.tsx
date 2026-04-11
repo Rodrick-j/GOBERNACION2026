@@ -1,17 +1,18 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
-import { appCache, supabase } from '@/lib/supabase'
+import { useState, useEffect, useMemo, memo } from 'react'
+import { supabase } from '@/lib/supabase'
 import {
   LayoutDashboard, Users, Vote, Map, FileText,
-  Settings, LogOut, Shield, ChevronRight,
-  TrendingUp, AlertCircle, Activity, Lock, MapPin, ClipboardList,
-  Menu, X
+  ChevronRight, Activity, LogOut,
+  Menu, X, Filter, Search, ShieldCheck, MapPin, ClipboardList, Lock, AlertCircle
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 const navItems = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, section: null, key: 'dashboard' },
+  { label: 'Consulta Territorial', href: '/dashboard/filtros', icon: Search, section: 'ANÁLISIS', key: 'filtros' },
   { label: 'Militantes', href: '/dashboard/militantes', icon: Users, section: 'REGISTRO', key: 'militantes' },
   { label: 'Control Electoral', href: '/dashboard/control', icon: Vote, section: 'ELECTORAL', key: 'control' },
   { label: 'Recintos (GPS)', href: '/dashboard/recintos', icon: MapPin, section: 'ELECTORAL', key: 'recintos' },
@@ -19,19 +20,49 @@ const navItems = [
   { label: 'Mapa en Vivo', href: '/dashboard/mapa', icon: Map, section: 'ELECTORAL', key: 'mapa' },
   { label: 'Reportes', href: '/dashboard/reportes', icon: FileText, section: 'ANÁLISIS', key: 'reportes' },
   { label: 'Auditoría', href: '/dashboard/auditoria', icon: Lock, section: 'ANÁLISIS', key: 'auditoria' },
+  { label: 'Administradores', href: '/dashboard/usuarios', icon: ShieldCheck, section: 'SISTEMA', key: 'usuarios' },
 ]
+
+// Componente de Navegación Memoizado para evitar Re-renders pesados
+const SidebarNav = memo(({ items, pathname, onClose }: { items: any[], pathname: string, onClose: () => void }) => {
+  return (
+    <nav className="sidebar-nav">
+      {items.map((item, idx, filteredArr) => {
+        const showSection = item.section && (idx === 0 || filteredArr[idx - 1].section !== item.section)
+        const active = pathname === item.href
+        return (
+          <div key={item.href}>
+            {showSection && (
+              <div className="nav-section">{item.section}</div>
+            )}
+            <Link
+              href={item.href}
+              className={`nav-item ${active ? 'active' : ''}`}
+              prefetch={true}
+              onClick={onClose}
+            >
+              <item.icon size={18} />
+              <span>{item.label}</span>
+              {active && <ChevronRight size={14} style={{ marginLeft: 'auto' }} />}
+            </Link>
+          </div>
+        )
+      })}
+    </nav>
+  )
+})
+SidebarNav.displayName = 'SidebarNav'
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
-  const [user, setUser] = useState<any>(null)
-  const [profile, setProfile] = useState<any>(null)
+  const queryClient = useQueryClient()
   const [mounted, setMounted] = useState(false)
-  const [isOnline, setIsOnline] = useState(true)
   const [showSidebar, setShowSidebar] = useState(false)
-  const isFetchingRef = useRef(false)
+  const [isOnline, setIsOnline] = useState(true)
 
   useEffect(() => {
+    setMounted(true)
     setIsOnline(navigator.onLine)
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -43,47 +74,57 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }, [])
 
-  useEffect(() => {
-    if (isFetchingRef.current) return
-    isFetchingRef.current = true
-    setMounted(true)
+  // 1. Query para la sesión/usuario (Cacheado por 5 min)
+  const { data: user, isLoading: userLoading } = useQuery({
+    queryKey: ['auth-user'],
+    queryFn: async () => {
+      const { data: { user }, error } = await supabase.auth.getUser()
+      if (error || !user) throw error || new Error('No user')
+      return user
+    },
+    staleTime: 1000 * 60 * 5,
+    retry: false
+  })
 
-    // Carga inmediata si existe en cache
-    if (appCache.user) setUser(appCache.user)
-    if (appCache.userProfile) setProfile(appCache.userProfile)
-    
-    supabase.auth.getUser().then(async ({ data, error }: { data: { user: any }, error: any }) => {
-      if (error || !data.user) {
-        if (!appCache.user) {
-          router.push('/login')
-        }
-      } else {
-        setUser(data.user)
-        appCache.user = data.user
-        
-        // Refrescar perfil en segundo plano
-        const { data: profileVal } = await supabase
-          .from('usuarios')
-          .select('nombre, apellido, permisos, roles(nombre)')
-          .eq('id', data.user.id)
-          .single()
-        
-        if (profileVal) {
-          setProfile(profileVal)
-          appCache.userProfile = profileVal
-        }
-      }
-    }).finally(() => {
-      isFetchingRef.current = false
+  // 2. Query para el perfil del usuario (Cacheado por 5 min)
+  const { data: profile, isLoading: profileLoading } = useQuery({
+    queryKey: ['user-profile', user?.id],
+    queryFn: async () => {
+      if (!user?.id) return null
+      const { data, error } = await supabase
+        .from('usuarios')
+        .select('nombre, apellido, permisos, roles(nombre)')
+        .eq('id', user.id)
+        .single()
+      if (error) throw error
+      return data
+    },
+    enabled: !!user?.id,
+    staleTime: 1000 * 60 * 5
+  })
+
+  // Memoizar el filtrado de navegación para evitar procesarlo en cada clic
+  const filteredNavItems = useMemo(() => {
+    return navItems.filter(item => {
+      if (profile?.roles?.nombre === 'superadmin') return true
+      if (!profile) return item.key === 'dashboard'
+      return profile.permisos?.[item.key] !== false
     })
-  }, [router])
+  }, [profile])
+
+  useEffect(() => {
+    if (!userLoading && !user && mounted) {
+      router.push('/login')
+    }
+  }, [user, userLoading, mounted, router])
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
+    queryClient.clear()
     router.push('/login')
   }
 
-  let lastSection = ''
+  const isLoading = userLoading || (user && profileLoading)
 
   return (
     <div style={{ display: 'flex', width: '100%', position: 'relative' }}>
@@ -102,11 +143,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{
               width: 40, height: 40,
-              background: 'linear-gradient(135deg, #f5c518, #e6a800)',
-              borderRadius: 10,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
+              backgroundColor: 'rgba(255,255,255,0.05)',
+              borderRadius: '50%',
+              overflow: 'hidden',
+              flexShrink: 0
             }}>
-              <Shield size={22} color="#0a0f1e" strokeWidth={2.5} />
+              <img 
+                src="/brand-logo.png" 
+                alt="Logo Jach'a Oruro" 
+                style={{ width: '85%', height: '85%', objectFit: 'contain' }} 
+              />
             </div>
             <div>
               <div style={{ fontSize: 14, fontWeight: 800, color: '#f0f4ff' }}>JACHAJAKISA</div>
@@ -122,46 +169,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
         </div>
 
-        <nav className="sidebar-nav">
-          {navItems.filter(item => {
-            // El Superadmin siempre ve todo
-            if (profile?.roles?.nombre === 'superadmin') return true
-            // Si no hay perfil aún, no mostramos nada
-            if (!profile) return false
-            // Filtramos por la clave de permisos
-            return profile.permisos?.[item.key] !== false
-          }).map((item, idx, filteredArr) => {
-            const showSection = item.section && (idx === 0 || filteredArr[idx-1].section !== item.section)
-            const active = pathname === item.href
-            return (
-              <div key={item.href}>
-                {showSection && (
-                  <div className="nav-section">{item.section}</div>
-                )}
-                <Link 
-                  href={item.href} 
-                  className={`nav-item ${active ? 'active' : ''}`} 
-                  prefetch={true}
-                  onClick={() => setShowSidebar(false)}
-                >
-                  <item.icon size={18} />
-                  <span>{item.label}</span>
-                  {active && <ChevronRight size={14} style={{ marginLeft: 'auto' }} />}
-                </Link>
-              </div>
-            )
-          })}
-        </nav>
+        <SidebarNav 
+            items={filteredNavItems} 
+            pathname={pathname} 
+            onClose={() => setShowSidebar(false)} 
+        />
 
-        {/* User info */}
         <div style={{ padding: '16px', borderTop: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <div className="avatar">
-              {user?.email?.[0]?.toUpperCase() ?? 'U'}
+              {isLoading ? '...' : (user?.email?.[0]?.toUpperCase() ?? 'U')}
             </div>
             <div style={{ flex: 1, overflow: 'hidden' }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#f0f4ff' }}>
-                {profile ? `${profile.nombre} ${profile.apellido}` : user?.email?.split('@')[0]}
+                {profile ? `${profile.nombre} ${profile.apellido}` : (user?.email?.split('@')[0] || 'Cargando...')}
               </div>
               <div style={{ fontSize: 11, color: '#8899bb' }}>
                 {(profile as any)?.roles?.nombre || 'Administrador'}
@@ -190,20 +211,49 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} className="hidden sm:flex">
               <Activity size={16} color="var(--green)" />
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Sistema activo</span>
-            <span className="pulse" style={{
-              width: 8, height: 8, borderRadius: '50%',
-              background: 'var(--green)', display: 'inline-block', marginLeft: 4
-            }} />
-            {profile && (
-              <span style={{ marginLeft: 16, fontSize: 13, fontWeight: 600, color: 'var(--gold)' }}>
-                Bienvenido, {profile.nombre}
-              </span>
-            )}
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Sistema activo</span>
+              <span className="pulse" style={{
+                width: 8, height: 8, borderRadius: '50%',
+                background: 'var(--green)', display: 'inline-block', marginLeft: 4
+              }} />
+              {profile && (
+                <span style={{ marginLeft: 16, fontSize: 13, fontWeight: 600, color: 'var(--gold)' }} className="hidden lg:block">
+                  Bienvenido, {profile.nombre}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="hidden lg:block">
+
+          <div className="hidden xl:flex items-center gap-2 flex-1 justify-center px-4">
+            {[
+              { label: 'Filtros', icon: Filter, href: '/dashboard/filtros', id: 'filtros', color: '#6366f1' },
+              { label: 'Militantes', icon: Users, href: '/dashboard/militantes', id: 'militantes', color: '#2563eb' },
+              { label: 'Control Electoral', icon: Vote, href: '/dashboard/control', id: 'control', color: '#1e293b' },
+              { label: 'Mapa Geográfico', icon: MapPin, href: '/dashboard/mapa', id: 'mapa', color: '#0d9488' }
+            ].filter(btn => {
+              if (btn.id === 'filtros') return true;
+              if (profile?.roles?.nombre === 'superadmin') return true;
+              if (!profile) return false;
+              return profile?.permisos?.[btn.id] !== false;
+            }).map((btn) => (
+              <Link
+                key={btn.id}
+                href={btn.href}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition-all shadow-sm group whitespace-nowrap"
+                title={btn.label}
+              >
+                <div style={{ background: `${btn.color}15`, padding: 5, borderRadius: 8 }}>
+                    <btn.icon size={14} color={btn.color} />
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '-0.02em' }}>
+                    {btn.label}
+                </span>
+              </Link>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="hidden 2xl:block">
               {mounted ? new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''}
             </span>
             <div className="badge badge-yellow">ORURO 2026</div>
@@ -226,7 +276,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               boxShadow: '0 4px 12px rgba(220, 38, 38, 0.3)'
             }}>
               <AlertCircle size={16} />
-              Sin conexión a Internet. Los cambios se guardarán cuando vuelva la señal.
+              Sin conexión a Internet.
             </div>
           )}
           {children}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import Providers from "./Providers";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -30,6 +31,22 @@ export default function RootLayout({
 }) {
   return (
     <html lang="es" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{
+          __html: `
+            window.addEventListener('unhandledrejection', (event) => {
+              if (event.reason?.message?.includes('MetaMask') || event.reason?.message?.includes('extension')) {
+                event.preventDefault();
+              }
+            });
+            window.onerror = function(message, source, lineno, colno, error) {
+              if (message.includes('MetaMask') || message.includes('extension') || (source && source.includes('extension'))) {
+                return true; 
+              }
+            };
+          `
+        }} />
+      </head>
       <body className={inter.className} suppressHydrationWarning>
         <style dangerouslySetInnerHTML={{ __html: `
           :root {
@@ -52,7 +69,9 @@ export default function RootLayout({
           td { color: #020617 !important; border-bottom: 1px solid #e2e8f0 !important; font-weight: 500 !important; }
           .badge { border: 1px solid rgba(0,0,0,0.1) !important; }
         ` }} />
-        {children}
+        <Providers>
+          {children}
+        </Providers>
       </body>
     </html>
   );

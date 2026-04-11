@@ -104,4 +104,4 @@ BEGIN
 
     RETURN 'Acceso administrativo habilitado con éxito. Usuario: ' || target_email;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions;

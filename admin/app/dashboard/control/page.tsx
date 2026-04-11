@@ -43,8 +43,8 @@ export default function ControlPage() {
       .select('*')
       .order('total_votos', { ascending: false })
     if (rows) {
-      setData(rows)
-      CACHE_CONTROL = rows
+      setData(rows as any[])
+      CACHE_CONTROL = rows as any[]
     }
     setLastUpdate(new Date())
     setLoading(false)
@@ -60,7 +60,9 @@ export default function ControlPage() {
   // Cargar lista de provincias al inicio
   useEffect(() => {
     supabase.from('provincias').select('nombre').order('nombre')
-      .then(({ data: rows }: { data: any[] | null }) => setProvincias((rows ?? []).map(r => r.nombre)))
+      .then(({ data: r }: { data: any[] | null }) => {
+          if (r) setProvincias(r.map((x: any) => x.nombre))
+      })
   }, [])
 
   // Cuando cambia la provincia, cargar sus municipios
@@ -72,7 +74,9 @@ export default function ControlPage() {
       .select('nombre, provincias!inner(nombre)')
       .eq('provincias.nombre', filterProvincia)
       .order('nombre')
-      .then(({ data: rows }: { data: any[] | null }) => setMunicipiosProv((rows ?? []).map((r: any) => r.nombre)))
+      .then(({ data: r }: { data: any[] | null }) => {
+          if (r) setMunicipiosProv(r.map((x: any) => x.nombre))
+      })
   }, [filterProvincia])
 
   const filtered = data.filter(d => {

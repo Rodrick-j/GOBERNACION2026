@@ -30,7 +30,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions;
 
 -- 3. LIMPIEZA
 -- Desactivar el trigger anterior que apuntaba a auditoria_log (si existe)
