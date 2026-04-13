@@ -226,8 +226,8 @@ export default function DashboardPage() {
                 <div className="absolute top-0 left-0 w-1/2 h-full bg-gradient-to-r from-red-600/[0.02] to-transparent pointer-events-none" />
                 <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-orange-500/[0.02] to-transparent pointer-events-none" />
                 
-                <div className="relative p-6 px-10">
-                    <div className="flex flex-col md:flex-row items-center justify-between gap-8">
+                <div className="relative p-4 md:p-6 lg:px-10">
+                    <div className="flex flex-col md:flex-row items-center justify-between gap-4 md:gap-8">
                         <div className={`text-center flex-1 transition-all duration-500 ${s.votos_jach > s.votos_patria ? 'scale-105 md:scale-110' : 'opacity-80'}`}>
                             <div className="text-[10px] font-black text-red-600 mb-2 tracking-[0.2em] uppercase">JACHAJAKISA</div>
                             <div className={`text-4xl md:text-6xl font-black leading-none mb-3 tracking-tighter ${s.votos_jach > s.votos_patria ? 'text-[#D4AF37] drop-shadow-[0_0_15px_rgba(212,175,55,0.4)]' : 'text-red-600'}`}>
@@ -261,10 +261,10 @@ export default function DashboardPage() {
                     </div>
 
                     <div className="mt-8 flex justify-center">
-                        <div className="bg-slate-900 text-white px-4 py-1.5 rounded-full flex items-center gap-3 border border-white/10 shadow-2xl">
-                             <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Dif. Actual</span>
+                        <div className="bg-slate-900 text-white px-3 md:px-4 py-1.5 rounded-full flex items-center gap-2 md:gap-3 border border-white/10 shadow-2xl scale-90 md:scale-100">
+                             <span className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Dif. Actual</span>
                              <div className="w-px h-4 bg-white/20" />
-                             <span className="text-lg font-black text-[#D4AF37]">{(Math.abs((s.votos_jach || 0) - (s.votos_patria || 0))).toLocaleString()}</span>
+                             <span className="text-sm md:text-lg font-black text-[#D4AF37]">{(Math.abs((s.votos_jach || 0) - (s.votos_patria || 0))).toLocaleString()}</span>
                         </div>
                     </div>
 
@@ -279,8 +279,8 @@ export default function DashboardPage() {
             </div>
 
             {/* General Results Listing */}
-            <div className="card p-8 bg-white border border-slate-100 shadow-xl shadow-slate-100">
-                <div className="flex items-center justify-between mb-10">
+            <div className="card p-4 md:p-8 bg-white border border-slate-100 shadow-xl shadow-slate-100">
+                <div className="flex items-center justify-between mb-6 md:mb-10">
                     <div>
                         <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">AUDITORÍA DE VOTOS</h3>
                         <div className="text-2xl font-black text-slate-900">Resultados Consolidados</div>
@@ -309,9 +309,9 @@ export default function DashboardPage() {
                                         <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">{m.sub}</span>
                                     </div>
                                 </div>
-                                <div className="text-right">
+                                <div className="text-right flex-shrink-0">
                                     <div className="flex flex-baseline justify-end gap-1.5">
-                                        <span className="text-3xl font-black tabular-nums tracking-tighter drop-shadow-sm" style={{ color: m.c }}>{m.p.toFixed(1)}%</span>
+                                        <span className="text-xl md:text-3xl font-black tabular-nums tracking-tighter drop-shadow-sm" style={{ color: m.c }}>{m.p.toFixed(1)}%</span>
                                         {idx === 0 && (
                                             <div className="flex flex-col items-center">
                                                 <span className="text-[9px] font-black text-[#D4AF37] uppercase tracking-widest leading-none">Ganador</span>
