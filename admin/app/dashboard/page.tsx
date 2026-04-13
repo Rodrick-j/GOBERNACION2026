@@ -301,7 +301,7 @@ export default function DashboardPage() {
                         <div key={m.n} className="group relative">
                             <div className="flex items-center justify-between mb-2">
                                 <div className="flex items-center gap-3">
-                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-white shadow-lg ${idx === 0 ? 'bg-[#D4AF37] animate-pulse' : 'bg-slate-100 text-slate-400'}`}>
+                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black shadow-lg ${idx === 0 ? 'bg-[#D4AF37] text-white animate-pulse' : 'bg-slate-200 text-slate-600'}`}>
                                         {idx === 0 ? <Trophy size={14} /> : idx + 1}
                                     </div>
                                     <div className="flex flex-col">
