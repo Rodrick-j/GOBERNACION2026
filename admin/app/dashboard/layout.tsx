@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 const navItems = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, section: null, key: 'dashboard' },
   { label: 'Consulta Territorial', href: '/dashboard/filtros', icon: Search, section: 'ANÁLISIS', key: 'filtros' },
-  { label: 'Militantes', href: '/dashboard/militantes', icon: Users, section: 'REGISTRO', key: 'militantes' },
+  { label: 'JEFES DE RECINTO Y DELEGADOS', href: '/dashboard/militantes', icon: Users, section: 'REGISTRO', key: 'militantes' },
   { label: 'Control Electoral', href: '/dashboard/control', icon: Vote, section: 'ELECTORAL', key: 'control' },
   { label: 'Recintos (GPS)', href: '/dashboard/recintos', icon: MapPin, section: 'ELECTORAL', key: 'recintos' },
   { label: 'Delegados de Mesa', href: '/dashboard/delegados', icon: ClipboardList, section: 'ELECTORAL', key: 'delegados' },
@@ -227,7 +227,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="hidden xl:flex items-center gap-2 flex-1 justify-center px-4">
             {[
               { label: 'Filtros', icon: Filter, href: '/dashboard/filtros', id: 'filtros', color: '#6366f1' },
-              { label: 'Militantes', icon: Users, href: '/dashboard/militantes', id: 'militantes', color: '#2563eb' },
+              { label: 'JEFES DE RECINTO Y DELEGADOS', icon: Users, href: '/dashboard/militantes', id: 'militantes', color: '#2563eb' },
               { label: 'Control Electoral', icon: Vote, href: '/dashboard/control', id: 'control', color: '#1e293b' },
               { label: 'Mapa Geográfico', icon: MapPin, href: '/dashboard/mapa', id: 'mapa', color: '#0d9488' }
             ].filter(btn => {

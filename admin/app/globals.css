@@ -172,17 +172,17 @@ tr:last-child td { border-bottom: none; }
 }
 /* Sidebar Open State (Moved to bottom for priority) */
 .sidebar-logo {
-  padding: 24px 20px;
-  border-bottom: 1px solid var(--border);
+  padding: 18px 20px;
+  border-bottom: 1px solid rgba(255,255,255,0.05); /* Más sutil */
 }
 .sidebar-nav { flex: 1; padding: 12px 12px; overflow-y: auto; }
 .nav-item {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 14px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
@@ -198,13 +198,13 @@ tr:last-child td { border-bottom: none; }
 .nav-item.active { background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%); color: #ffffff; box-shadow: 0 4px 12px rgba(220, 38, 38, 0.4); }
 .nav-item.active svg { color: #f5c518; }
 .nav-section {
-  font-size: 10px;
-  font-weight: 800;   /* Más grueso para lectura rápida */
+  font-size: 9px;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 1.5px;
-  color: #94a3b8;    /* Gris claro sobre Sidebar oscuro */
-  padding: 12px 14px 6px;
-  margin-top: 8px;
+  color: #64748b;    /* Un poco más suave */
+  padding: 10px 14px 4px;
+  margin-top: 4px;
 }
 
 /* Main content */

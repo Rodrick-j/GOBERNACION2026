@@ -124,13 +124,13 @@ export default function MilitantesPage() {
     }
 
     let query = supabase
-      .from('militantes')
-      .select('*, recintos(nombre, id, distrito, zonas(municipios(nombre, provincias(nombre)))), mesas(numero)', { count: 'exact' })
+      .from('v_militantes_detallados')
+      .select('*', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE - 1)
 
     const term = search.trim();
-    if (term) query = query.or(`nombre.ilike.%${term}%,apellido_paterno.ilike.%${term}%,ci.ilike.%${term}%,numero_carnet.ilike.%${term}%`)
+    if (term) query = query.or(`nombre_completo.ilike.%${term}%,ci.ilike.%${term}%,numero_carnet.ilike.%${term}%`)
     if (filterEstado) query = query.eq('estado', filterEstado)
     
     // Filtros Territoriales
@@ -221,7 +221,7 @@ export default function MilitantesPage() {
     const [{ data: recintoData }, { data: mesasData }, { data: jefesData }] = await Promise.all([
       supabase.from('recintos').select('id, nombre, zonas(municipios(nombre, provincias(nombre)))').eq('id', recintoId).single(),
       // Sin .order() para hacer ordenamiento numérico en cliente
-      supabase.from('mesas').select('id, numero, militantes(*, recintos(nombre))').eq('recinto_id', recintoId),
+      supabase.from('mesas').select('id, numero, militantes(*, recintos(nombre)), resultados_mesa(*)').eq('recinto_id', recintoId),
       // Traer TODOS los jefes (puede haber más de uno por recinto)
       supabase.from('militantes').select('*, recintos(nombre)').eq('recinto_id', recintoId).or('cargo_interno.ilike.%jefe%,cargo_interno.ilike.%Jefe%')
     ])
@@ -251,7 +251,9 @@ export default function MilitantesPage() {
       const estado: 'llena' | 'parcial' | 'vacia' =
         titular && suplente ? 'llena' : titular || suplente ? 'parcial' : 'vacia'
 
-      return { ...mesa, titular, suplente, estado }
+      const resultados = mesa.resultados_mesa && mesa.resultados_mesa.length > 0 ? mesa.resultados_mesa[0] : null;
+
+      return { ...mesa, titular, suplente, estado, resultados }
     })
 
     // Tomar todos los jefes encontrados
@@ -273,6 +275,39 @@ export default function MilitantesPage() {
     fetchMilitantes()
     fetchRecintos()
   }, [fetchMilitantes, fetchRecintos])
+
+  // --- REALTIME PARA AUDITORÍA DE RECINTO ---
+  useEffect(() => {
+    if (!inspectRecintoId) return;
+
+    let timer: NodeJS.Timeout;
+    const debouncedRefresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fetchRecintoInspection(inspectRecintoId);
+      }, 1500); // 1.5s para suavidad
+    };
+
+    const channel = supabase
+      .channel(`inspection-realtime-${inspectRecintoId}`)
+      .on(
+        'postgres_changes',
+        { 
+          event: '*', 
+          schema: 'public', 
+          table: 'resultados_mesa' 
+        },
+        () => {
+          debouncedRefresh();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [inspectRecintoId, fetchRecintoInspection]);
 
   // Efecto para filtrar recintos cuando cambia el municipio
   useEffect(() => {
@@ -329,7 +364,7 @@ export default function MilitantesPage() {
           : 'SIN ASIGNAR'
       })()],
       [],
-      ['Mesa', 'C.I. Titular', 'Titular', 'Cel. Titular', 'C.I. Suplente', 'Suplente', 'Cel. Suplente', 'Estado'],
+      ['Mesa', 'C.I. Titular', 'Delegado Titular', 'Celular', 'Votos JACHA', 'Votos PATRIA', 'Blancos', 'Nulos', 'Estado de Acta', 'Estado de Asignación'],
     ]
 
     // Filas de mesas
@@ -338,19 +373,40 @@ export default function MilitantesPage() {
       m.titular?.ci || '',
       m.titular ? `${m.titular.nombre} ${m.titular.apellido_paterno} ${m.titular.apellido_materno || ''}`.trim() : '',
       m.titular?.telefono || '',
-      m.suplente?.ci || '',
-      m.suplente ? `${m.suplente.nombre} ${m.suplente.apellido_paterno} ${m.suplente.apellido_materno || ''}`.trim() : '',
-      m.suplente?.telefono || '',
+      m.resultados?.votos_jachajakisa ?? '-',
+      m.resultados?.votos_patria ?? '-',
+      m.resultados?.votos_blancos ?? '-',
+      m.resultados?.votos_nulos ?? '-',
+      (m.resultados?.estado || 'sin reporte') + (m.resultados?.observacion === 'REPORTADO POR JEFE' ? ' (Reporte de Jefe)' : ''),
       m.estado === 'llena' ? 'Completa' : m.estado === 'parcial' ? 'Parcial' : 'Vacía',
     ])
 
     const ws = XLSX.utils.aoa_to_sheet([...header, ...mesaFilas])
 
-    // Fusionar celdas del título principal (A1:F1)
-    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }]
+    // Fusionar celdas para que los encabezados largos no se corten (hasta 10 columnas = c: 9)
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 9 } },
+      { s: { r: 2, c: 1 }, e: { r: 2, c: 9 } },
+      { s: { r: 3, c: 1 }, e: { r: 3, c: 9 } },
+      { s: { r: 4, c: 1 }, e: { r: 4, c: 9 } },
+      { s: { r: 5, c: 1 }, e: { r: 5, c: 9 } },
+      { s: { r: 7, c: 1 }, e: { r: 7, c: 9 } },
+      { s: { r: 8, c: 1 }, e: { r: 8, c: 9 } }
+    ]
 
-    // Anchos de columna
-    ws['!cols'] = [{ wch: 12 }, { wch: 32 }, { wch: 14 }, { wch: 32 }, { wch: 14 }, { wch: 12 }]
+    // Anchos exactos de columna para que el contenido encaje de la nueva forma (Votos incluidos)
+    ws['!cols'] = [
+      { wch: 8 },   // Mesa
+      { wch: 12 },  // C.I. Titular
+      { wch: 38 },  // Nombre Titular
+      { wch: 12 },  // Cel. Titular
+      { wch: 14 },  // Votos JACHA
+      { wch: 14 },  // Votos PATRIA
+      { wch: 10 },  // Blancos
+      { wch: 10 },  // Nulos
+      { wch: 15 },  // Estado de Acta
+      { wch: 18 }   // Estado Asignación
+    ]
 
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Recinto')
@@ -1067,9 +1123,8 @@ export default function MilitantesPage() {
                       <th style={{ width: 70, textAlign: 'center' }}>Mesa</th>
                       <th style={{ width: 100 }}>C.I.</th>
                       <th>Delegado Titular</th>
-                      <th style={{ width: 100 }}>C.I.</th>
-                      <th>Delegado Suplente</th>
-                      <th style={{ width: 110, textAlign: 'center' }}>Estado</th>
+                      <th style={{ width: 400, textAlign: 'center' }}>Resultados Reportados</th>
+                      <th style={{ width: 100, textAlign: 'center' }}>Estado</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1077,7 +1132,12 @@ export default function MilitantesPage() {
                       <tr><td colSpan={4} style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>No hay mesas registradas para este recinto.</td></tr>
                     ) : inspectData.mesas.map(mesa => (
                       <tr key={mesa.id} style={{ height: 60 }}>
-                        <td style={{ textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', fontSize: 16, color: 'var(--blue)' }}>{mesa.numero}</td>
+                        <td style={{ textAlign: 'center', fontWeight: 800, fontFamily: 'monospace', fontSize: 16, color: 'var(--blue)', position: 'relative' }}>
+                          {mesa.resultados?.observacion?.toUpperCase().includes('JEFE') && (
+                            <div style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, background: '#f59e0b', borderRadius: '50%', border: '2px solid white', boxShadow: '0 0 0 1px #f59e0b' }} title="Reportado por el Jefe de Recinto" />
+                          )}
+                          {mesa.numero}
+                        </td>
                         <td style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: 13, color: 'var(--gold)' }}>
                           {mesa.titular?.ci || '—'}
                         </td>
@@ -1123,48 +1183,32 @@ export default function MilitantesPage() {
                             </div>
                           )}
                         </td>
-                        <td style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: 13, color: 'var(--text-secondary)' }}>
-                          {mesa.suplente?.ci || '—'}
-                        </td>
                         <td>
-                          {mesa.suplente ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <div className="avatar" style={{ width: 26, height: 26, fontSize: 10, flexShrink: 0, opacity: 0.7 }}>{mesa.suplente.nombre?.[0]}</div>
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: 13 }}>{mesa.suplente.nombre} {mesa.suplente.apellido_paterno} {mesa.suplente.apellido_materno}</div>
-                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                  <div style={{ fontSize: 9, color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700 }}>Suplente</div>
-                                  {mesa.suplente.telefono && <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>📞 {mesa.suplente.telefono}</div>}
-                                   <button 
-                                    className="btn-icon" 
-                                    style={{ padding: 6, color: 'var(--text-secondary)', opacity: 0.8, background: 'rgba(59,130,246,0.08)', borderRadius: 4 }}
-                                    onClick={() => openEdit(mesa.suplente)}
-                                    title="Editar Suplente"
-                                  >
-                                    <Edit2 size={18} />
-                                  </button>
-                                  <button 
-                                    className="btn-icon" 
-                                    style={{ padding: 6, color: 'var(--red)', background: 'rgba(230,57,70,0.06)', borderRadius: 4, marginLeft: 2 }}
-                                    onClick={() => handleDelete(mesa.suplente)}
-                                    title="Eliminar Suplente"
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                </div>
+                          {mesa.resultados ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                              <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'nowrap' }}>
+                                <span style={{ fontSize: 12, background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.2)', color: 'var(--blue)', padding: '6px 12px', borderRadius: 8, fontWeight: 800, whiteSpace: 'nowrap' }} title="JACHAJAKISA">
+                                  JACHA: {mesa.resultados.votos_jachajakisa}
+                                </span>
+                                <span style={{ fontSize: 12, background: 'rgba(230,57,70,0.08)', border: '1px solid rgba(230,57,70,0.2)', color: 'var(--red)', padding: '6px 12px', borderRadius: 8, fontWeight: 800, whiteSpace: 'nowrap' }} title="PATRIA">
+                                  PATRIA: {mesa.resultados.votos_patria}
+                                </span>
+                                <span style={{ fontSize: 12, background: 'var(--bg-secondary)', border: '1px solid var(--border)', color: 'var(--text-secondary)', padding: '6px 12px', borderRadius: 8, fontWeight: 700, whiteSpace: 'nowrap' }} title="Votos Blancos">
+                                  BL: {mesa.resultados.votos_blancos}
+                                </span>
+                                <span style={{ fontSize: 12, background: 'var(--bg-secondary)', border: '1px solid var(--border)', color: 'var(--text-secondary)', padding: '6px 12px', borderRadius: 8, fontWeight: 700, whiteSpace: 'nowrap' }} title="Votos Nulos">
+                                  NU: {mesa.resultados.votos_nulos}
+                                </span>
                               </div>
+                              {mesa.resultados.observacion?.toUpperCase().includes('JEFE') && (
+                                <div style={{ fontSize: 10, fontWeight: 800, color: '#92400e', background: '#fef3c7', border: '1px solid #fcd34d', padding: '3px 10px', borderRadius: 6, textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: 6, letterSpacing: '0.02em', marginTop: 4 }} title="El delegado titular no cumplió su función y el Jefe tuvo que reportar.">
+                                  ⚠️ Reportado por el Jefe
+                                </div>
+                              )}
                             </div>
                           ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>— Sin suplente</span>
-                                 <button 
-                                className="btn-icon" 
-                                style={{ padding: '4px 8px', color: 'var(--text-secondary)', background: 'rgba(0,0,0,0.04)', borderRadius: 4, border: '1px dashed var(--border)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}
-                                onClick={() => openAssign(mesa.id, 'suplente')}
-                                title="Asignar Suplente"
-                              >
-                                <Edit2 size={16} /> ASIGNAR
-                              </button>
+                            <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                              — Sin acta reportada
                             </div>
                           )}
                         </td>
@@ -1221,18 +1265,18 @@ export default function MilitantesPage() {
               </button>
             </div>
           ) : (
-            <table style={{ tableLayout: 'fixed', width: '100%', minWidth: 900 }}>
+            <table style={{ tableLayout: 'fixed', width: '100%', minWidth: 850 }}>
               <thead>
                 <tr>
-                  <th style={{ width: 100 }}>Carnet</th>
-                  <th style={{ width: 220 }}>Militante</th>
-                  <th style={{ width: 95 }}>C.I.</th>
-                  <th style={{ width: 100 }}>Teléfono</th>
-                  <th style={{ width: 160 }}>Ubicación</th>
-                  <th style={{ width: 200 }}>Recinto / Mesa</th>
-                  <th style={{ width: 90 }}>Estado</th>
-                  <th style={{ width: 90 }}>Afiliación</th>
-                  <th style={{ width: 90 }}>Acciones</th>
+                  <th style={{ width: 85 }}>Carnet</th>
+                  <th style={{ width: 180 }}>Militante</th>
+                  <th style={{ width: 85 }}>C.I.</th>
+                  <th style={{ width: 90 }}>Teléfono</th>
+                  <th style={{ width: 130 }}>Ubicación</th>
+                  <th style={{ width: 180 }}>Recinto / Mesa</th>
+                  <th style={{ width: 85, textAlign: 'center' }}>Estado</th>
+                  <th style={{ width: 85, textAlign: 'center' }}>Afiliación</th>
+                  <th style={{ width: 95, textAlign: 'center' }}>Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -1263,58 +1307,58 @@ export default function MilitantesPage() {
                     <td style={{ fontSize: 13 }}>{m.telefono || '—'}</td>
                     <td>
                       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                        {m.recintos?.zonas?.municipios?.provincias?.nombre || '—'}
+                        {m.provincia_nombre || '—'}
                       </div>
                       <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--blue)' }}>
-                        {m.recintos?.zonas?.municipios?.nombre || '—'}
+                        {m.municipio_nombre || '—'}
                       </div>
                     </td>
                     <td>
                       <div style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {m.recintos?.nombre || 'Sin recinto'}
-                        {m.recintos?.distrito && (
+                        {m.recinto_nombre || 'Sin recinto'}
+                        {m.recinto_distrito && (
                           <span style={{ fontSize: 9, background: 'rgba(59,130,246,0.1)', color: 'var(--blue)', padding: '1px 6px', borderRadius: 4, fontWeight: 800 }}>
-                            {m.recintos.distrito.replace('DISTRITO', 'D')}
+                            {m.recinto_distrito.replace('DISTRITO', 'D')}
                           </span>
                         )}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                         <MapPin size={10} />
-                        {m.mesas?.numero ? `Mesa ${m.mesas.numero}` : (m.cargo_interno?.includes('Jefe') || m.cargo_interno?.includes('JEFE') ? 'JEFE DE RECINTO' : 'Sin mesa')}
+                        {m.mesa_numero ? `Mesa ${m.mesa_numero}` : (m.cargo_interno?.includes('Jefe') || m.cargo_interno?.includes('JEFE') ? 'JEFE DE RECINTO' : 'Sin mesa')}
                         <span style={{ marginLeft: 4, opacity: 0.7 }}>
                           ({m.mesa_id ? ((m.rol_electoral || 'titular').charAt(0).toUpperCase() + (m.rol_electoral || 'titular').slice(1)) : 'Responsable'})
                         </span>
                       </div>
                     </td>
-                    <td><span className={estadoBadge(m.estado)} style={{ fontSize: 10 }}>{m.estado}</span></td>
-                    <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    <td style={{ textAlign: 'center' }}><span className={estadoBadge(m.estado)} style={{ fontSize: 9 }}>{m.estado}</span></td>
+                    <td style={{ fontSize: 11, color: 'var(--text-secondary)', textAlign: 'center' }}>
                       {m.fecha_afiliacion ? new Date(m.fecha_afiliacion).toLocaleDateString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
                     </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                    <td style={{ textAlign: 'center' }}>
+                      <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                         <button
-                          className="btn btn-outline"
-                          style={{ padding: '6px 10px' }}
+                          className="btn-icon"
+                          style={{ padding: '5px', color: 'var(--blue)', background: 'rgba(59,130,246,0.05)', borderRadius: 6 }}
                           title="Ver detalle"
                           onClick={() => openView(m)}
                         >
-                          <Eye size={14} />
+                          <Eye size={15} />
                         </button>
                         <button
-                          className="btn btn-outline"
-                          style={{ padding: '6px 10px' }}
+                          className="btn-icon"
+                          style={{ padding: '5px', color: 'var(--gold)', background: 'rgba(212,175,55,0.05)', borderRadius: 6 }}
                           title="Editar"
                           onClick={() => openEdit(m)}
                         >
-                          <Edit2 size={14} />
+                          <Edit2 size={15} />
                         </button>
                         <button
-                          className="btn btn-outline"
-                          style={{ padding: '6px 10px', color: 'var(--red)', borderColor: 'rgba(230,57,70,0.2)' }}
+                          className="btn-icon"
+                          style={{ padding: '5px', color: 'var(--red)', background: 'rgba(230,57,70,0.05)', borderRadius: 6 }}
                           title="Eliminar"
                           onClick={() => handleDelete(m)}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </td>
@@ -1403,6 +1447,8 @@ export default function MilitantesPage() {
                   })()
                 },
                 { icon: Shield, label: 'Cargo Interno', value: selected.cargo_interno || '—' },
+                { icon: Building2, label: 'Recinto', value: selected.recinto_nombre || 'Sin recinto' },
+                { icon: MapPin, label: 'Ubicación', value: `${selected.municipio_nombre || '—'} / ${selected.provincia_nombre || '—'}` },
                 { icon: Calendar, label: 'Fecha Afiliación', value: selected.fecha_afiliacion ? new Date(selected.fecha_afiliacion).toLocaleDateString('es-BO') : '—' },
                 { icon: MapPin, label: 'Dirección', value: (selected as any).direccion || '—' },
                 { icon: Calendar, label: 'Registrado', value: new Date(selected.created_at).toLocaleDateString('es-BO') },

@@ -306,7 +306,8 @@ export default function ResultadosActaForm() {
                 votos_blancos: parseInt(votosBlancos) || 0,
                 votos_nulos: parseInt(votosNulos) || 0,
                 papeletas_no_utilizadas: parseInt(votosNoUtilizadas) || 0,
-                estado: 'cargado'
+                estado: 'cargado',
+                observacion: isJefe ? 'REPORTADO POR JEFE' : null
             };
 
             const { data, error } = await supabase
@@ -409,6 +410,11 @@ export default function ResultadosActaForm() {
                         
                         <div className="text-center space-y-1 mt-7">
                             <h3 className="text-[22px] font-black text-gray-900 uppercase tracking-tighter">¿Sellar Escrutinio?</h3>
+                            {isJefe && (
+                                <div className="inline-flex items-center gap-1.5 bg-amber-100 text-amber-800 px-3 py-1 rounded-full text-[10px] font-black uppercase mb-2 border border-amber-200">
+                                    👑 REPORTE DE JEFE
+                                </div>
+                            )}
                             <p className="text-[10px] font-bold text-gray-500 uppercase px-2 leading-tight">
                                 Estos datos serán <span className="text-red-600 font-extrabold pb-0.5 border-b border-red-600">INMODIFICABLES</span>.
                             </p>
