@@ -118,6 +118,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }, [user, userLoading, mounted, router])
 
+  // Cerrar sidebar automáticamente al cambiar de ruta (Fix para móviles y Cloudflare)
+  useEffect(() => {
+    setShowSidebar(false)
+  }, [pathname])
+
   const handleLogout = async () => {
     await supabase.auth.signOut()
     queryClient.clear()
@@ -129,16 +134,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div style={{ display: 'flex', width: '100%', position: 'relative' }}>
       {/* Sidebar Overlay (Mobile) */}
-      {showSidebar && (
-        <div 
-          onClick={() => setShowSidebar(false)}
-          className="modal-overlay" 
-          style={{ zIndex: 45, opacity: 0.5 }} 
-        />
-      )}
+      <div 
+        onClick={() => setShowSidebar(false)}
+        className={`modal-overlay ${showSidebar ? 'opacity-50 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} 
+        style={{ 
+          zIndex: 45, 
+          transition: 'opacity 0.3s ease',
+          display: 'block', // Siempre presente pero invisible/intocable si no está abierto
+          background: 'rgba(0,0,0,0.7)'
+        }} 
+      />
 
       {/* Sidebar */}
-      <aside className={`sidebar ${showSidebar ? 'sidebar-open' : ''}`}>
+      <aside className={`sidebar ${showSidebar ? 'sidebar-open' : ''}`} style={{ height: '100dvh' }}>
         <div className="sidebar-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{
@@ -251,11 +259,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </Link>
             ))}
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="hidden 2xl:block">
-              {mounted ? new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''}
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div className="badge badge-yellow">ORURO 2026</div>
           </div>
         </div>

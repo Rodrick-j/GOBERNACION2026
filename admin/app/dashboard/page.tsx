@@ -111,7 +111,11 @@ export default function DashboardPage() {
   ]
 
   return (
-    <div className="space-y-4 pb-10">
+    <div className="space-y-4 pb-10 bg-[#f8fafc]">
+      {/* NUCLEAR BANNER DE VERIFICACION */}
+      <div className="bg-red-600 text-white p-2 text-center text-[10px] font-black uppercase tracking-[0.5em] animate-pulse rounded-lg shadow-xl shadow-red-900/20">
+        ¡¡¡ MODO ESTRATÉGICO GUERRA 2026 ACTIVADO - ÚLTIMA VERSIÓN !!!
+      </div>
       {/* Header */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-6 relative">
         <div className="hidden 2xl:block absolute -top-6 -right-2 pointer-events-none select-none">
@@ -122,19 +126,23 @@ export default function DashboardPage() {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <LayoutDashboard size={24} className="text-blue-600" />
-              <h1 className="text-xl md:text-2xl font-black tracking-tight text-[#D4AF37] uppercase">
-                ELECCIONES SUBNACIONALES — <span className="text-red-600">SEGUNDA VUELTA ORURO 19 DE ABRIL</span>
+              <h1 className="text-lg md:text-2xl font-black tracking-tight text-[#D4AF37] uppercase">
+                ELECCIONES SUBNACIONALES — <span className="text-red-600">SEGUNDA VUELTA ORURO 2026</span>
               </h1>
             </div>
             <div className="flex items-center gap-4">
-              <p className="text-slate-500 font-medium flex items-center gap-2 text-xs">
-                <Clock size={14} /> Monitoreo en vivo · Instantáneo activado
+              <div className="flex items-center gap-2 px-3 py-1 bg-red-600 text-white rounded-full animate-pulse shadow-lg shadow-red-900/40">
+                <Zap size={10} fill="currentColor" />
+                <span className="text-[10px] font-black uppercase tracking-[0.2em]">Situación de Guerra</span>
+              </div>
+              <p className="text-slate-500 font-bold flex items-center gap-2 text-xs uppercase tracking-wider">
+                <Clock size={14} className="text-blue-500" /> Monitoreo Estratégico Total
               </p>
               <button 
                 onClick={() => refetch()} 
-                className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold uppercase tracking-wider border border-slate-200 bg-white rounded-lg hover:bg-slate-50 transition-all text-slate-600 shadow-sm"
+                className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-bold uppercase tracking-wider border border-slate-200 bg-white rounded-lg hover:bg-slate-50 transition-all text-slate-600 shadow-sm active:scale-95"
               >
-                <RotateCcw size={12} /> Actualizar
+                <RotateCcw size={12} /> Actualizar Datos
               </button>
             </div>
           </div>
@@ -148,15 +156,17 @@ export default function DashboardPage() {
 
           <div className="flex-1 grid grid-cols-1 md:grid-cols-3 items-center gap-6">
             <div className="flex flex-col justify-center border-r border-white/5 pr-6">
-              <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Diferencia Actual</span>
+              <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1 italic">Ventaja Estratégica</span>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-black text-[#D4AF37] italic tracking-tighter shadow-[0_0_10px_rgba(212,175,55,0.3)]">
-                  {(Math.abs((s.votos_jach || 0) - (s.votos_patria || 0))).toLocaleString()}
-                </span>
+                <div className="flex items-center justify-center w-10 h-10 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30 shadow-[0_0_20px_rgba(212,175,55,0.1)]">
+                   <Trophy size={20} className="text-[#D4AF37]" />
+                </div>
                 <div className="flex flex-col">
-                   <span className="text-[7px] font-bold text-[#D4AF37] uppercase leading-none">Líder</span>
-                   <span className="text-[8px] font-black text-white uppercase truncate max-w-[80px]">
-                     {s.votos_jach > s.votos_patria ? 'Jachajakisa' : 'Patria'}
+                   <span className="text-2xl font-black text-white tracking-tighter tabular-nums drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">
+                     {(Math.abs((s.votos_jach || 0) - (s.votos_patria || 0))).toLocaleString()}
+                   </span>
+                   <span className="text-[8px] font-black text-[#D4AF37] uppercase tracking-widest">
+                     {s.votos_jach > s.votos_patria ? 'Favorece JACHA' : 'Favorece PATRIA'}
                    </span>
                 </div>
               </div>
@@ -218,9 +228,9 @@ export default function DashboardPage() {
                 
                 <div className="relative p-6 px-10">
                     <div className="flex flex-col md:flex-row items-center justify-between gap-8">
-                        <div className={`text-center flex-1 transition-all duration-500 ${s.votos_jach > s.votos_patria ? 'scale-110' : 'opacity-80'}`}>
+                        <div className={`text-center flex-1 transition-all duration-500 ${s.votos_jach > s.votos_patria ? 'scale-105 md:scale-110' : 'opacity-80'}`}>
                             <div className="text-[10px] font-black text-red-600 mb-2 tracking-[0.2em] uppercase">JACHAJAKISA</div>
-                            <div className={`text-6xl font-black leading-none mb-3 tracking-tighter ${s.votos_jach > s.votos_patria ? 'text-[#D4AF37] drop-shadow-[0_0_15px_rgba(212,175,55,0.4)]' : 'text-red-600'}`}>
+                            <div className={`text-4xl md:text-6xl font-black leading-none mb-3 tracking-tighter ${s.votos_jach > s.votos_patria ? 'text-[#D4AF37] drop-shadow-[0_0_15px_rgba(212,175,55,0.4)]' : 'text-red-600'}`}>
                                 {pctJach}%
                             </div>
                             <div className="flex flex-col items-center gap-1">
@@ -236,9 +246,9 @@ export default function DashboardPage() {
                             <div className="absolute -inset-2 rounded-full bg-gradient-to-b from-slate-100 to-transparent blur-md -z-10" />
                         </div>
 
-                        <div className={`text-center flex-1 transition-all duration-500 ${s.votos_patria > s.votos_jach ? 'scale-110' : 'opacity-80'}`}>
+                        <div className={`text-center flex-1 transition-all duration-500 ${s.votos_patria > s.votos_jach ? 'scale-105 md:scale-110' : 'opacity-80'}`}>
                             <div className="text-[10px] font-black text-orange-500 mb-2 tracking-[0.2em] uppercase">PATRIA-ORURO</div>
-                            <div className={`text-6xl font-black leading-none mb-3 tracking-tighter ${s.votos_patria > s.votos_jach ? 'text-[#D4AF37] drop-shadow-[0_0_15px_rgba(212,175,55,0.4)]' : 'text-orange-500'}`}>
+                            <div className={`text-4xl md:text-6xl font-black leading-none mb-3 tracking-tighter ${s.votos_patria > s.votos_jach ? 'text-[#D4AF37] drop-shadow-[0_0_15px_rgba(212,175,55,0.4)]' : 'text-orange-500'}`}>
                                 {pctPatria}%
                             </div>
                             <div className="flex flex-col items-center gap-1">
@@ -300,11 +310,16 @@ export default function DashboardPage() {
                                     </div>
                                 </div>
                                 <div className="text-right">
-                                    <div className="flex items-baseline justify-end gap-1.5">
-                                        <span className="text-2xl font-black tabular-nums tracking-tighter" style={{ color: m.c }}>{m.p.toFixed(1)}%</span>
-                                        {idx === 0 && <span className="text-[10px] font-black text-[#D4AF37] uppercase tracking-widest">Liderando</span>}
+                                    <div className="flex flex-baseline justify-end gap-1.5">
+                                        <span className="text-3xl font-black tabular-nums tracking-tighter drop-shadow-sm" style={{ color: m.c }}>{m.p.toFixed(1)}%</span>
+                                        {idx === 0 && (
+                                            <div className="flex flex-col items-center">
+                                                <span className="text-[9px] font-black text-[#D4AF37] uppercase tracking-widest leading-none">Ganador</span>
+                                                <div className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-ping" />
+                                            </div>
+                                        )}
                                     </div>
-                                    <div className="text-[11px] font-black text-slate-400">{(m.v || 0).toLocaleString()} <span className="text-[8px] opacity-60">Votos</span></div>
+                                    <div className="text-[12px] font-black text-slate-500 uppercase tracking-tighter">{(m.v || 0).toLocaleString()} VOTOS</div>
                                 </div>
                             </div>
                             <div className="relative h-2.5 bg-slate-50 rounded-full overflow-hidden border border-slate-100 shadow-[inset_0_1px_4px_rgba(0,0,0,0.05)]">
@@ -333,7 +348,7 @@ export default function DashboardPage() {
                     </div>
                 </div>
                 
-                <div className="flex-1 min-h-[450px] w-full relative group flex items-center justify-center">
+                <div className="flex-1 min-h-[300px] md:min-h-[450px] w-full relative group flex items-center justify-center">
                     {/* SVG Filters & Executive Gradients */}
                     <svg width="0" height="0" className="absolute">
                         <defs>

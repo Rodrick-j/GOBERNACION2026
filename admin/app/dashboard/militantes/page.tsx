@@ -1068,33 +1068,23 @@ export default function MilitantesPage() {
                     Jefe{(inspectData.jefes?.length ?? 0) > 1 ? 's' : ''} de Recinto
                   </span>
                   {(inspectData.jefes?.length > 0) ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginLeft: 4 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 0 }}>
                       {(inspectData.jefes || []).map((jefe: any, idx: number) => (
-                        <div key={jefe.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(46,204,113,0.08)', border: '1px solid rgba(46,204,113,0.2)', borderRadius: 8, padding: '4px 12px' }}>
-                          <div className="avatar" style={{ width: 26, height: 26, fontSize: 10 }}>{jefe.nombre?.[0]}{jefe.apellido_paterno?.[0]}</div>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontWeight: 700, fontSize: 13, lineHeight: '1.2' }}>{jefe.nombre} {jefe.apellido_paterno} {jefe.apellido_materno}</span>
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1 }}>
-                              <span style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 800, fontFamily: 'monospace' }}> {jefe.ci || 'S/CI'}</span>
-                              {jefe.telefono && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>📞 {jefe.telefono}</span>}
+                        <div key={jefe.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(46,204,113,0.08)', border: '1px solid rgba(46,204,113,0.2)', borderRadius: 8, padding: '4px 8px' }}>
+                          <div className="avatar" style={{ width: 24, height: 24, fontSize: 10 }}>{jefe.nombre?.[0]}{jefe.apellido_paterno?.[0]}</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 80 }}>
+                            <span style={{ fontWeight: 700, fontSize: 11, lineHeight: '1.2' }}>{jefe.nombre} {jefe.apellido_paterno}</span>
+                            <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginTop: 1 }}>
+                              <span style={{ fontSize: 9, color: 'var(--gold)', fontWeight: 800 }}>{jefe.ci || 'S/CI'}</span>
+                              {jefe.telefono && <span style={{ fontSize: 9, color: 'var(--text-secondary)' }}>📞 {jefe.telefono}</span>}
                             </div>
                           </div>
-                          <span style={{ fontSize: 10, background: 'rgba(46,204,113,0.2)', color: 'var(--green)', padding: '1px 7px', borderRadius: 20, fontWeight: 700 }}>✅</span>
                           <button 
                             className="btn-icon" 
-                            style={{ padding: 6, color: 'var(--text-secondary)', marginLeft: 8, background: 'rgba(59,130,246,0.1)', borderRadius: 6 }}
+                            style={{ padding: 4, color: 'var(--text-secondary)', background: 'rgba(59,130,246,0.1)', borderRadius: 4 }}
                             onClick={() => openEdit(jefe)}
-                            title="Editar Jefe de Recinto"
                           >
-                            <Edit2 size={18} />
-                          </button>
-                          <button 
-                            className="btn-icon" 
-                            style={{ padding: 6, color: 'var(--red)', background: 'rgba(230,57,70,0.1)', borderRadius: 6, marginLeft: 4 }}
-                            onClick={() => handleDelete(jefe)}
-                            title="Eliminar Jefe de Recinto"
-                          >
-                            <Trash2 size={16} />
+                            <Edit2 size={12} />
                           </button>
                         </div>
                       ))}
@@ -1120,11 +1110,11 @@ export default function MilitantesPage() {
                 <table style={{ width: '100%', tableLayout: 'fixed' }}>
                   <thead>
                     <tr style={{ height: 44 }}>
-                      <th style={{ width: 70, textAlign: 'center' }}>Mesa</th>
-                      <th style={{ width: 100 }}>C.I.</th>
-                      <th>Delegado Titular</th>
-                      <th style={{ width: 400, textAlign: 'center' }}>Resultados Reportados</th>
-                      <th style={{ width: 100, textAlign: 'center' }}>Estado</th>
+                      <th style={{ width: 60, textAlign: 'center' }}>Mesa</th>
+                      <th style={{ width: 90 }} className="hidden sm:table-cell">C.I.</th>
+                      <th>Delegado</th>
+                      <th style={{ width: '45%', textAlign: 'center' }}>Resultados</th>
+                      <th style={{ width: 90, textAlign: 'center' }} className="hidden md:table-cell">Estado</th>
                     </tr>
                   </thead>
                   <tbody>

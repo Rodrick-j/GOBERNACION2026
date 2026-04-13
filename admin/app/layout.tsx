@@ -14,8 +14,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "JACHAJAKISA — Sistema Electoral 2026",
-  description: "Panel de control electoral y registro de militantes",
+  title: "SISTEMA GUERRA — 2026",
+  description: "MONITOREO ESTRATEGICO TOTAL",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
